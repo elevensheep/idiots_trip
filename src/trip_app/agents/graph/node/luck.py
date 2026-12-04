@@ -1,35 +1,60 @@
-"""복불복 후보를 검증하고 UUID 하나를 뽑는 노드."""
+"""참가자 게임에 사용할 라운드를 열고 확정된 결과를 읽는다."""
 
-from collections.abc import Callable
 from typing import NotRequired, TypedDict
 from uuid import UUID
 
 from trip_app.agents.graph.common.base_node import BaseNode
 from trip_app.agents.graph.common.status import GraphStatus
-from trip_app.core.exceptions import InvalidGraphInputError
-
-CandidateChooser = Callable[[tuple[UUID, ...]], UUID]
+from trip_app.core.exceptions import GameRoundMismatchError, GameRoundNotFoundError
+from trip_app.games.rounds import GameRoundGateway, GameRoundStatus
+from trip_app.games.schemas import RoundSnapshot
 
 
 class LuckGameState(TypedDict):
-    candidate_ids: tuple[UUID, ...]
+    round_id: UUID
+    round_snapshot: NotRequired[RoundSnapshot]
     selected_candidate_id: NotRequired[UUID]
+    winning_candidate_ids: NotRequired[tuple[UUID, ...]]
     status: GraphStatus
 
 
-class DrawCandidateNode(BaseNode[LuckGameState]):
-    def __init__(self, choose: CandidateChooser) -> None:
-        super().__init__(graph_name="luck", name="draw_candidate")
-        self._choose = choose
+class EnsureRoundNode(BaseNode[LuckGameState]):
+    def __init__(self, games: GameRoundGateway) -> None:
+        super().__init__(graph_name="luck", name="ensure_round")
+        self.games = games
 
     async def run(self, state: LuckGameState) -> dict:
-        candidates = state["candidate_ids"]
-        if not candidates or any(not isinstance(candidate, UUID) for candidate in candidates):
-            raise InvalidGraphInputError("복불복에 유효한 후보 ID를 하나 이상 제공하세요.")
-        if len(set(candidates)) != len(candidates):
-            raise InvalidGraphInputError("복불복 후보 ID는 서로 달라야 합니다.")
+        await self.games.ensure_round(state["round_snapshot"])
+        return {}
 
-        selected = self._choose(candidates)
-        if selected not in candidates:
-            raise InvalidGraphInputError("선택된 ID가 복불복 후보 목록에 없습니다.")
-        return {"selected_candidate_id": selected, "status": GraphStatus.SUCCEEDED}
+
+class ResolveRoundNode(BaseNode[LuckGameState]):
+    def __init__(self, games: GameRoundGateway) -> None:
+        super().__init__(graph_name="luck", name="resolve_round")
+        self.games = games
+
+    async def run(self, state: LuckGameState) -> dict:
+        progress = await self.games.get_round(state["round_id"])
+        if progress is None:
+            raise GameRoundNotFoundError("게임 라운드를 찾을 수 없습니다.")
+        expected = state.get("round_snapshot")
+        if progress.round.round_id != state["round_id"] or (
+            expected is not None and progress.round != expected
+        ):
+            raise GameRoundMismatchError("요청한 게임 라운드와 저장된 정보가 일치하지 않습니다.")
+        if progress.status == GameRoundStatus.OPEN:
+            return {"status": GraphStatus.WAITING_FOR_GAME}
+        if progress.status == GameRoundStatus.INVALIDATED:
+            return {"status": GraphStatus.CANCELLED}
+
+        result = progress.result
+        if result is None:
+            raise GameRoundMismatchError("완료된 라운드에 확정 결과가 없습니다.")
+        winners = result.winning_candidate_ids
+        if result.is_tie:
+            return {"status": GraphStatus.TIED, "winning_candidate_ids": winners}
+        return {
+            "status": GraphStatus.SUCCEEDED,
+            "selected_candidate_id": winners[0],
+            "winning_candidate_ids": winners,
+        }

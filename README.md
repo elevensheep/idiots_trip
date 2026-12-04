@@ -194,4 +194,4 @@ docker stop trip-app-postgres-test
 
 후보는 원문 링크가 있는 웹 검색 페이지다. 위치·영업·가격·제약 충족 여부는 선택 전에 원문에서 확인한다. Maps 미리보기는 첫 실행 응답에만 포함한다. 사용 화면이 생기면 미리보기 바로 뒤에 원본 링크와 Google Maps 출처를 표시한다. 검색에는 기준 좌표를 소수점 두 자리로 줄여 보내고, Maps에는 기준 좌표를 전달한다. 목적과 입력 제약은 각 도구의 질의에 사용한다. [Google Maps 이용 조건](https://cloud.google.com/maps-platform/terms/maps-service-terms)
 
-게임은 내부 라운드·후보·완료 결과 스냅샷과 `LuckGraph.run(candidate_ids)` 복불복 추첨을 제공한다. 게임 API·제출·집계와 결과 타임라인 기록은 후속 단계다. 현재 서버 통합 검증 절차는 [백엔드 검증 가이드](docs/guides/backend-validation.md)를 따른다.
+복불복 그래프는 `LuckGraph(gateway).run(round_snapshot)`으로 게임 라운드를 열고, 진행 중이면 `waiting_for_game`을 반환한다. 참가자 입력을 집계한 결과가 커밋된 뒤 `resume(round_id)`를 호출하면 게임 서비스가 확정한 승자 또는 동점 후보를 반환한다. 게임별 규칙·제출 API·DB 저장과 결과 타임라인 기록은 후속 단계다. [게임 서비스 계약](docs/app/games/games.md#현재-서버-계약) · [백엔드 검증 가이드](docs/guides/backend-validation.md)

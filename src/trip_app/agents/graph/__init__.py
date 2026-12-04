@@ -2,6 +2,7 @@
 
 from trip_app.agents.graph.builder.information import RecommendationGraph as RecommendationGraph
 from trip_app.agents.graph.builder.luck import LuckGraph as LuckGraph
+from trip_app.agents.graph.builder.luck import LuckOutcome as LuckOutcome
 from trip_app.agents.graph.common.information_state import (
     InformationState,
 )

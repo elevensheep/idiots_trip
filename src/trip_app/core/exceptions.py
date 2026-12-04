@@ -92,3 +92,11 @@ class InvalidGraphInputError(ValueError):
 
 class PromptConfigurationError(RuntimeError):
     """프롬프트 리소스를 읽을 수 없거나 정의가 유효하지 않음."""
+
+
+class GameRoundNotFoundError(LookupError):
+    """게임 서비스에 해당 라운드가 없음."""
+
+
+class GameRoundMismatchError(RuntimeError):
+    """게임 서비스가 요청과 일치하지 않는 라운드를 반환함."""

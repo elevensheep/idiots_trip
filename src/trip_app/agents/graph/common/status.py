@@ -5,6 +5,8 @@ from enum import StrEnum
 
 class GraphStatus(StrEnum):
     RUNNING = "running"
+    WAITING_FOR_GAME = "waiting_for_game"
+    TIED = "tied"
     SUCCEEDED = "succeeded"
     INSUFFICIENT_CANDIDATES = "insufficient_candidates"
     TOOL_FAILED = "tool_failed"

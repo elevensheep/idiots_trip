@@ -29,14 +29,16 @@ LangGraph 직접 제어와 비동기 실행은 확정 요구사항이다. 현재
 
 ## 파일 구성
 
-서버는 기능별 진입점으로 그래프를 실행한다. 추천 API가 `RecommendationGraph.run(context)`를 호출한다. 복불복은 `LuckGraph.run(candidate_ids)`에서 후보 UUID별로 같은 확률을 적용해 하나를 뽑는다. 빈 목록과 중복 후보는 거절한다. 게임 라운드 진행과 결과 저장은 별도 게임 서비스의 책임이다.
+서버는 기능별 진입점으로 그래프를 실행한다. 추천 API가 `RecommendationGraph.run(context)`를 호출한다. 복불복은 `LuckGraph(gateway).run(round_snapshot)`으로 시작한다. 그래프는 게임 서비스에 라운드를 열도록 요청하고 진행 중인 라운드는 `waiting_for_game`을 반환한다. 입력 검증과 결과 집계가 끝나 커밋되면 `resume(round_id)`로 같은 라운드의 결과를 읽는다. 게임 서비스가 권한·규칙·저장을 담당한다. [게임 서비스 계약](../games/games.md#현재-서버-계약)
+
+두 호출은 `LuckOutcome`에 `round_id`, `status`, `selected_candidate_id`, `winning_candidate_ids`를 담아 반환한다. 단독 승자는 `succeeded`와 선택한 ID를, 동점은 `tied`와 동점 후보 ID 전체를 반환한다. 무효화된 라운드는 `cancelled`를 반환한다. 라운드가 없거나 시작 요청의 스냅샷이 조회된 라운드와 다르면 오류를 반환한다.
 
 ```text
 agents/
 ├── graph/
 │   ├── builder/          # 정보 수집과 복불복의 StateGraph 진입점
 │   ├── common/           # GraphStatus, BaseNode, 정보 수집 상태
-│   ├── node/             # 도구 선택·조회·검증과 복불복 추첨 노드
+│   ├── node/             # 도구 선택·조회·검증, 게임 라운드 시작·결과 조회
 │   └── tools/            # @tool 등록과 지도·검색 공급자 어댑터
 ├── prompts/
 │   └── information.yml   # 정보 수집 도구 선택 프롬프트
@@ -45,7 +47,7 @@ agents/
 └── service.py
 ```
 
-노드는 `BaseNode`의 비동기 `__call__`을 통해 실행한다. 공통 로그에는 그래프와 노드 이름, 상태, 소요 시간을 기록한다. 노드를 취소하거나 예외가 발생하면 이를 호출자에게 전달하고 예외 원문과 그래프 입력값은 로그에 싣지 않는다. 프롬프트 YAML은 패키지 리소스로 읽는다. 복불복은 서버 난수로 결정한다. 앱이 정의한 예외는 `core/exceptions.py`에 모은다. [로그 계약](../core/logger.md)
+노드는 `BaseNode`의 비동기 `__call__`을 통해 실행한다. 공통 로그에는 그래프와 노드 이름, 상태, 소요 시간을 기록한다. 노드를 취소하거나 예외가 발생하면 이를 호출자에게 전달하고 예외 원문과 그래프 입력값은 로그에 싣지 않는다. 프롬프트 YAML은 패키지 리소스로 읽는다. 복불복 노드는 비동기 게임 서비스 계약을 직접 호출하고 라운드 ID로 재개한다. 앱이 정의한 예외는 `core/exceptions.py`에 모은다. [로그 계약](../core/logger.md)
 
 요청·실행의 영속 상태와 식별자 매핑은 `histories`에 저장한다. API 버전·공통 prefix·도메인 router 등록은 [api](../api/api.md)를 따른다.
 
