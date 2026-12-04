@@ -66,4 +66,4 @@ API 버전·공통 prefix·도메인 router 등록은 [api](../api/api.md)에 �
 
 미제출·명시적 불참·동점·재게임·후보 변경·결과 거절, 동시 마지막 제출, 같은 제출 재시도, 마감 후 제출, 다른 사용자 사칭, 재접속 후 복원, 결과·타임라인 중복 생성을 확인한다. GPS 준비 상태가 필요한 진행 단계는 서버에서 확인하고, 위치 갱신만으로 진행 중 후보를 조용히 바꾸지 않는다. 요구사항은 [MVP F10·F12·F13·F15·F19](../../planning/mvp.md)를 따른다.
 
-비동기 DB 사용은 [SQLAlchemy의 동시 task별 세션 원칙](https://docs.sqlalchemy.org/en/21/orm/extensions/asyncio.html#using-asyncsession-with-concurrent-tasks)을 참고한다.
+비동기 DB 사용은 [SQLAlchemy의 동시 task별 세션 원칙](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html#using-asyncsession-with-concurrent-tasks)을 참고한다.

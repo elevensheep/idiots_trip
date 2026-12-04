@@ -1,6 +1,6 @@
 # dependencies: FastAPI 의존성 주입
 
-`dependencies`는 API 요청에서 필요한 인증 정보·자원·도메인 서비스를 조립해 제공한다. 설치 패키지 목록을 두는 폴더가 아니다. 버전·router 등록은 `api`, 엔드포인트는 도메인의 `routers.py`, 업무 규칙은 도메인 서비스, 앱 공통 자원 수명은 `core`에서 관리한다. 현재는 설계 단계다.
+`dependencies`는 API 요청에서 필요한 인증 정보·자원·도메인 서비스를 조립해 제공한다. 설치 패키지 목록을 두는 폴더가 아니다. 버전·router 등록은 `api`, 엔드포인트는 도메인의 `routers.py`, 업무 규칙은 도메인 서비스, 앱 공통 자원 수명은 `core`에서 관리한다. 현재 `resources.py`, `config.py`, `clients.py`, `db.py`, `services.py`로 앱 자원·설정·LLM 풀·DB 세션·상태 확인 서비스를 주입한다. `HTTPConnection`으로 HTTP/WebSocket에서 같은 앱 자원에 접근하며, `get_llm_pool`은 사용권을 대여하지 않는다. 인증·업무 서비스 조립과 체크포인트는 후속 설계다. [실행 안내](../../../README.md)를 참고한다.
 
 ## 파일과 제공 항목
 
@@ -25,7 +25,7 @@ Supabase PostgreSQL에 연결하는 SQLAlchemy·asyncpg 엔진과 세션 팩토�
 
 기본은 Supabase shared Supavisor session 연결과 `DB_POOL_MODE=null`의 SQLAlchemy `NullPool`이다. ORM의 `AsyncSession`은 계속 요청·작업별로 사용하고, `DB_MAX_CONCURRENT_CONNECTIONS`로 worker별 활성 연결 상한을 적용한다. 체크포인트는 `CHECKPOINT_DB_POOL_ENABLED=false`에서 실행별로 연결을 열고 닫으며 `CHECKPOINT_DB_MAX_CONCURRENT_CONNECTIONS`로 제한한다. shared session pooler, 앱의 DB 연결 풀, ORM 세션, LLM 풀은 서로 다른 개념이다. 앱 DB 풀의 비활성화가 LLM 풀의 수명 정책을 바꾸지 않는다.
 
-`asyncio.gather()` 등으로 동시에 실행하는 task끼리 같은 `AsyncSession`을 공유하지 않는다. 동일 업무의 원자성이 필요하면 병렬화보다 하나의 명시적인 트랜잭션을 우선한다. LLM·지도·검색 응답을 기다리는 동안 긴 DB 트랜잭션을 유지하지 않는다. [SQLAlchemy 동시 task와 세션](https://docs.sqlalchemy.org/en/21/orm/extensions/asyncio.html#using-asyncsession-with-concurrent-tasks)
+`asyncio.gather()` 등으로 동시에 실행하는 task끼리 같은 `AsyncSession`을 공유하지 않는다. 동일 업무의 원자성이 필요하면 병렬화보다 하나의 명시적인 트랜잭션을 우선한다. LLM·지도·검색 응답을 기다리는 동안 긴 DB 트랜잭션을 유지하지 않는다. [SQLAlchemy 동시 task와 세션](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html#using-asyncsession-with-concurrent-tasks)
 
 ## 요청 이후 실행과 WebSocket
 
@@ -37,3 +37,5 @@ Supabase PostgreSQL에 연결하는 SQLAlchemy·asyncpg 엔진과 세션 팩토�
 ## 검증 기준
 
 인증 실패·모임 간 접근 차단, 앱 자원 누락, 요청·작업별 세션 격리, 예외·취소 뒤 정리와 공유 풀 유지, WebSocket 재접속·권한 변경을 확인한다. 테스트에서는 의존성 교체로 가짜 클라이언트·세션·요청자를 주입하고 각 테스트 뒤 교체 설정을 복원한다.
+
+현재 `get_database`는 lifespan 자원을 반환하고 미설정이면 503을 반환한다. `get_db_session`은 yield로 `Database.session()`을 열어 요청 종료 시 정리하며 commit은 하지 않는다. task를 나눌 때 요청 세션을 공유하지 않고 task 안에서 새 `database.session()`을 연다. 생성 task와 다른 task의 세션 사용은 거절한다. WebSocket과 응답 후 작업도 이 짧은 작업 단위를 따른다.

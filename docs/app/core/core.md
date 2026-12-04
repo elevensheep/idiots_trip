@@ -1,6 +1,6 @@
 # core: 공통 기반과 앱 자원
 
-`core`는 FastAPI 앱 전체가 사용하는 설정, 로그와 외부 자원 관리 코드를 둔다. 사용자·게임의 업무 규칙과 엔드포인트는 해당 도메인에 두고, API 버전·router 등록은 `api`에서 관리한다. 이 문서는 구현 설계이며 현재 서비스 코드는 없다.
+`core`는 FastAPI 앱 전체가 사용하는 설정, 로그와 외부 자원 관리 코드를 둔다. 사용자·게임의 업무 규칙과 엔드포인트는 해당 도메인에 두고, API 버전·router 등록은 `api`에서 관리한다. 설정·JSON 로그·비동기 LLM 풀·업무 DB 엔진·세션·앱 자원 묶음은 구현했다. 공통 metadata와 Alembic 환경도 구성했으며 지도·검색·체크포인트 자원은 후속 설계다. [실행 안내](../../../README.md)를 참고한다.
 
 ## 파일별 책임
 
@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | `src/trip_app/core/config.py` | 환경 변수 로딩·형식·범위 검증, 설정 객체 제공 | [환경 설정](./config.md) |
 | `src/trip_app/core/database.py` | Supabase PostgreSQL 엔진·세션 팩토리·설정별 연결 정책 조립 | [DB 연결과 세션](./database.md) |
+| `src/trip_app/core/models.py` | 공통 Base·제약 이름 규칙·업무 스키마 토큰 | [DB 연결과 세션](./database.md) |
 | `src/trip_app/core/logger.py` | 로그 초기화, 요청·실행 식별자 연결, 민감 정보 제거 | [로깅](./logger.md) |
 | `src/trip_app/core/client.py` | 비동기 LLM 클라이언트 어댑터·풀 생성·대여·반환·종료 | [LLM 클라이언트 풀](./client.md) |
 

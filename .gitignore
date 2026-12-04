@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# 프로젝트 실행·비밀 파일 규칙
+.venv/
+*.py[cod]
+.env.*
+!.env.example
