@@ -20,7 +20,7 @@ class RecommendationService:
     def __init__(self, session: AsyncSession, settings: Settings, graph: RecommendationGraph):
         self.session = session
         self.meetings = MeetingService(session, settings)
-        self.tool_timeout = settings.recommendation_tool_timeout_seconds
+        self.run_timeout = 2 * settings.recommendation_tool_timeout_seconds + 2
         self.graph = graph
 
     async def _view(self, run: RecommendationRun) -> RecommendationView:
@@ -104,14 +104,14 @@ class RecommendationService:
                 base_longitude=context.longitude,
                 status="running",
                 started_at=now,
-                expires_at=now + timedelta(seconds=self.tool_timeout + 10),
+                expires_at=now + timedelta(seconds=self.run_timeout + 8),
             )
             self.session.add(run)
             await self.session.flush()
             run_id = run.id
 
         try:
-            async with asyncio.timeout(self.tool_timeout + 2):
+            async with asyncio.timeout(self.run_timeout):
                 result = await self.graph.run(context)
         except TimeoutError:
             result = {"status": "tool_failed"}

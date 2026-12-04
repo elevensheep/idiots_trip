@@ -16,7 +16,10 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
+
+if TYPE_CHECKING:
+    from langchain_core.tools import BaseTool
 
 logger = logging.getLogger(__name__)
 
@@ -63,15 +66,24 @@ class LLMMessage:
 class LLMRequest:
     messages: tuple[LLMMessage, ...]
     options: Mapping[str, object] = field(default_factory=dict)
+    tools: tuple[BaseTool, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "messages", tuple(self.messages))
+        object.__setattr__(self, "tools", tuple(self.tools))
         object.__setattr__(self, "options", MappingProxyType(dict(self.options)))
+
+
+@dataclass(frozen=True, slots=True)
+class LLMToolCall:
+    name: str
+    arguments: dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
 class LLMResponse:
     text: str
+    tool_calls: tuple[LLMToolCall, ...] = ()
 
 
 class AsyncLLMClient(Protocol):

@@ -4,11 +4,15 @@ import asyncio
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Literal, TypedDict
+from typing import Annotated, Literal, TypedDict
 
+from langchain_core.tools import BaseTool, InjectedToolArg, tool
 from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 from pydantic import BaseModel, Field, HttpUrl, TypeAdapter, ValidationError
+
+from trip_app.agents.prompts import recommendation_messages
+from trip_app.core.client import LLMClientPool, LLMPoolError, LLMRequest
 
 Source = Literal["maps", "search"]
 Outcome = Literal["succeeded", "insufficient_candidates", "tool_failed"]
@@ -54,6 +58,9 @@ class GraphState(TypedDict, total=False):
     maps: MapsGrounding | None
     maps_failed: bool
     search: list[Candidate] | None
+    search_failed: bool
+    selected: set[str]
+    selection_failed: bool
     candidates: list[Candidate]
     failed_sources: list[Source]
     status: Outcome
@@ -65,25 +72,77 @@ class RecommendationGraph:
         *,
         maps: MapsProvider | None = None,
         search: Provider | None = None,
+        pool: LLMClientPool | None = None,
         tool_timeout: float = 8,
     ):
+        tools: dict[str, BaseTool] = {}
+
+        if maps is not None:
+
+            @tool
+            async def search_maps(
+                context: Annotated[RecommendationContext, InjectedToolArg],
+            ) -> MapsGrounding:
+                """기준 위치 인근 장소의 지도 미리보기와 Google Maps 출처를 조회한다."""
+                return await maps(context)
+
+            tools[search_maps.name] = search_maps
+
+        if search is not None:
+
+            @tool
+            async def search_web(
+                context: Annotated[RecommendationContext, InjectedToolArg],
+            ) -> list[SourceCandidate]:
+                """모임 목적과 제약에 관련된 웹 원문 링크 후보를 조회한다."""
+                return await search(context)
+
+            tools[search_web.name] = search_web
+
+        async def select_tools(state: GraphState):
+            if pool is None or not tools:
+                return {"selected": set(), "selection_failed": True}
+            context = state["context"]
+            request = LLMRequest(
+                messages=recommendation_messages(
+                    context.purpose, context.custom_purpose, context.constraints
+                ),
+                tools=tuple(tools.values()),
+            )
+            try:
+                async with asyncio.timeout(tool_timeout), pool.acquire() as lease:
+                    response = await lease.generate(request)
+            except (LLMPoolError, TimeoutError):
+                return {"selected": set(), "selection_failed": True}
+            selected = {
+                call.name
+                for call in response.tool_calls
+                if call.name in tools and call.arguments == {}
+            }
+            return {
+                "selected": selected,
+                "selection_failed": bool(response.tool_calls and not selected),
+            }
+
         async def lookup_maps(state: GraphState):
-            if maps is None:
+            if "search_maps" not in state["selected"]:
                 return {"maps": None}
             try:
                 async with asyncio.timeout(tool_timeout):
-                    return {"maps": await maps(state["context"])}
+                    return {
+                        "maps": await tools["search_maps"].ainvoke({"context": state["context"]})
+                    }
             except (ProviderUnavailable, TimeoutError):
                 return {"maps_failed": True}
 
         async def lookup_search(state: GraphState):
-            if search is None:
+            if "search_web" not in state["selected"]:
                 return {"search": None}
             try:
                 async with asyncio.timeout(tool_timeout):
-                    items = await search(state["context"])
+                    items = await tools["search_web"].ainvoke({"context": state["context"]})
             except (ProviderUnavailable, TimeoutError):
-                return {"search": None}
+                return {"search_failed": True}
             now = datetime.now(UTC)
             return {
                 "search": [
@@ -98,8 +157,8 @@ class RecommendationGraph:
             failed_sources: list[Source] = []
             if state.get("maps_failed"):
                 failed_sources.append("maps")
-            results = state["search"]
-            if results is None:
+            results = state.get("search")
+            if state.get("search_failed"):
                 failed_sources.append("search")
             for candidate in results or []:
                 title = " ".join(candidate.title.split())
@@ -126,7 +185,7 @@ class RecommendationGraph:
         def outcome(state: GraphState) -> Outcome:
             if state["candidates"]:
                 return "succeeded"
-            if state["failed_sources"] or (maps is None and search is None):
+            if state["failed_sources"] or state.get("selection_failed"):
                 return "tool_failed"
             return "insufficient_candidates"
 
@@ -137,11 +196,13 @@ class RecommendationGraph:
             return finish
 
         builder = StateGraph(GraphState)
+        builder.add_node("select_tools", select_tools)
+        builder.add_edge(START, "select_tools")
         builder.add_node("maps", lookup_maps)
         builder.add_node("search", lookup_search)
         builder.add_node("validate", validate)
         for source in ("maps", "search"):
-            builder.add_edge(START, source)
+            builder.add_edge("select_tools", source)
         builder.add_edge(["maps", "search"], "validate")
         builder.add_conditional_edges(
             "validate",

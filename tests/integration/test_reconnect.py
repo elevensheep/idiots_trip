@@ -216,7 +216,9 @@ async def test_revoked_session_remains_revoked_after_restart(prepared_database):
         assert (await second.get("/api/v1/users/me", headers=retained)).json()["id"] == retained_id
 
 
-async def test_recommendation_decision_and_timeline_survive_restart(prepared_database):
+async def test_recommendation_decision_and_timeline_survive_restart(
+    prepared_database, recommendation_pool
+):
     settings, _db, _schema = prepared_database
     searched = []
 
@@ -232,7 +234,8 @@ async def test_recommendation_decision_and_timeline_survive_restart(prepared_dat
             summary="일시 표시 지도 응답", source_urls=["https://maps.google.com/?cid=123"]
         )
 
-    async with clients_for_app(settings, RecommendationGraph(maps=maps, search=search)) as (
+    graph = RecommendationGraph(maps=maps, search=search, pool=await recommendation_pool())
+    async with clients_for_app(settings, graph) as (
         _app,
         first,
         second,
@@ -323,7 +326,9 @@ async def test_recommendation_decision_and_timeline_survive_restart(prepared_dat
         assert previous["items"][0]["decision"] == decision
 
 
-async def test_recommendation_discards_results_after_concurrent_context_change(prepared_database):
+async def test_recommendation_discards_results_after_concurrent_context_change(
+    prepared_database, recommendation_pool
+):
     settings, db, schema = prepared_database
     settings = settings.model_copy(update={"db_max_concurrent_connections": 1, "db_pool_size": 1})
     started, release = asyncio.Event(), asyncio.Event()
@@ -333,7 +338,8 @@ async def test_recommendation_discards_results_after_concurrent_context_change(p
         await release.wait()
         return [SourceCandidate(title="오래된 결과", source_url="https://old.example/")]
 
-    async with clients_for_app(settings, RecommendationGraph(search=search)) as (
+    graph = RecommendationGraph(search=search, pool=await recommendation_pool())
+    async with clients_for_app(settings, graph) as (
         _app,
         first,
         second,

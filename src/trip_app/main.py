@@ -8,6 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
+from trip_app.agents.chat_client import OpenAIChatClient
 from trip_app.agents.graph import RecommendationGraph
 from trip_app.agents.providers import GoogleMapsLookup, TavilySearch
 from trip_app.api.errors import error_response
@@ -74,7 +75,7 @@ async def _pool_error_handler(request: Request, exc: LLMPoolError) -> JSONRespon
     return error_response(status, code, message)
 
 
-def _build_recommendation_graph(settings: Settings) -> RecommendationGraph:
+def _build_recommendation_graph(settings: Settings, pool: LLMClientPool) -> RecommendationGraph:
     maps_key = settings.google_maps_api_key
     search_key = settings.tavily_api_key
     timeout = settings.recommendation_tool_timeout_seconds
@@ -89,6 +90,7 @@ def _build_recommendation_graph(settings: Settings) -> RecommendationGraph:
             if search_key and search_key.get_secret_value().strip()
             else None
         ),
+        pool=pool,
         tool_timeout=timeout,
     )
 
@@ -106,10 +108,21 @@ def create_app(
         env_token = environment_context.set(configuration.app_env)
         try:
             async with AsyncExitStack() as stack:
+                factory = llm_client_factory
+                model = configuration.recommendation_model
+                key = configuration.openai_api_key
+                if factory is None and model is not None and key is not None:
+
+                    async def openai_factory():
+                        return OpenAIChatClient(
+                            model=model,
+                            api_key=key.get_secret_value(),
+                            timeout=configuration.llm_call_timeout_seconds,
+                        )
+
+                    factory = openai_factory
                 pool = await LLMClientPool.create(
-                    llm_client_factory
-                    if llm_client_factory is not None
-                    else create_unconfigured_client,
+                    factory if factory is not None else create_unconfigured_client,
                     pool_size=configuration.llm_pool_size,
                     max_waiters=configuration.llm_max_waiters,
                     acquire_timeout_seconds=configuration.llm_acquire_timeout_seconds,
@@ -125,12 +138,12 @@ def create_app(
                 application.state.resources = AppResources(
                     settings=configuration,
                     llm_pool=pool,
-                    llm_configured=llm_client_factory is not None,
+                    llm_configured=factory is not None,
                     database=database,
                     recommendation_graph=(
                         recommendation_graph
                         if recommendation_graph is not None
-                        else _build_recommendation_graph(configuration)
+                        else _build_recommendation_graph(configuration, pool)
                     ),
                 )
                 logger.info("app.started")
