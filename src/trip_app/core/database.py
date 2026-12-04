@@ -83,6 +83,9 @@ def build_connect_args(settings: Settings, *, migration: bool = False) -> dict[s
             "lock_timeout": str(getattr(settings, f"{prefix}_lock_timeout_ms")),
         },
     }
+    if migration:
+        # Alembic의 default schema 생략 규칙과 업무 스키마 비교가 충돌하지 않게 한다.
+        args["server_settings"]["search_path"] = "pg_catalog"
     if not migration:
         args["command_timeout"] = settings.db_command_timeout_seconds
     return args

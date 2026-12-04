@@ -3,7 +3,7 @@
 `api/`는 API 버전과 도메인 router 등록을 관리한다. 각 엔드포인트는 도메인의 `routers.py`에서 정의하고, 요청을 서비스에 전달해 응답으로 변환한다. 업무 규칙은 서비스에 둔다.
 
 - 상태: 사용자 요청에 따른 구조 기준 / 아래 코드 경로와 API 계약은 구현 초안
-- FastAPI·`/api/v1` 버전별 router와 `health` 도메인의 생존·준비 API를 구현했다. 기존 9개 업무 도메인의 `routers.py`는 빈 확장 지점이며 업무 endpoint는 미구현이다. [실행 명령](../../../README.md)을 참고한다.
+- FastAPI·`/api/v1` 버전별 router와 `health` 도메인의 생존·준비 API를 구현했다. users·meetings의 게스트 인증·모임 참여 API를 구현했고 나머지 업무 도메인의 router는 확장 지점이다. [실행 명령](../../../README.md)을 참고한다.
 - [endpoint 설계](./endpoint.md)는 각 도메인의 API 목록과 통신 규칙을 모은 문서다.
 
 ## 코드 배치 기준

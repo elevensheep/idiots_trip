@@ -32,6 +32,7 @@ from trip_app.core.database import (
     DatabaseError,
     DatabaseNotConfiguredError,
 )
+from trip_app.core.domain_errors import DomainError
 from trip_app.core.logger import configure_logging, environment_context
 from trip_app.core.resources import AppNotReadyError, AppResources
 
@@ -121,6 +122,10 @@ def create_app(
     application.include_router(router)
     application.add_exception_handler(LLMPoolError, _pool_error_handler)
     application.add_exception_handler(DatabaseError, _database_error_handler)
+
+    @application.exception_handler(DomainError)
+    async def domain_error(request: Request, exc: DomainError) -> JSONResponse:
+        return error_response(exc.status_code, exc.code, exc.message)
 
     @application.exception_handler(AppNotReadyError)
     async def app_not_ready(request: Request, exc: AppNotReadyError) -> JSONResponse:

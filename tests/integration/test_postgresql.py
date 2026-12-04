@@ -264,7 +264,11 @@ async def test_alembic_uses_only_prepared_business_schema(database, monkeypatch)
                 )
             ).all()
         )
-        assert tables == {"probe", "alembic_version"}
+        from trip_app.core.models import Base
+
+        assert tables == {"probe", "alembic_version"} | {
+            table.name for table in Base.metadata.tables.values()
+        }
 
 
 async def test_fastapi_lifespan_and_request_dependency_use_real_postgresql(database):

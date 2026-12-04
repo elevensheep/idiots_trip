@@ -1,6 +1,6 @@
 # dependencies: FastAPI 의존성 주입
 
-`dependencies`는 API 요청에서 필요한 인증 정보·자원·도메인 서비스를 조립해 제공한다. 설치 패키지 목록을 두는 폴더가 아니다. 버전·router 등록은 `api`, 엔드포인트는 도메인의 `routers.py`, 업무 규칙은 도메인 서비스, 앱 공통 자원 수명은 `core`에서 관리한다. 현재 `resources.py`, `config.py`, `clients.py`, `db.py`, `services.py`로 앱 자원·설정·LLM 풀·DB 세션·상태 확인 서비스를 주입한다. `HTTPConnection`으로 HTTP/WebSocket에서 같은 앱 자원에 접근하며, `get_llm_pool`은 사용권을 대여하지 않는다. 인증·업무 서비스 조립과 체크포인트는 후속 설계다. [실행 안내](../../../README.md)를 참고한다.
+`dependencies`는 API 요청에서 필요한 인증 정보·자원·도메인 서비스를 조립해 제공한다. 설치 패키지 목록을 두는 폴더가 아니다. 버전·router 등록은 `api`, 엔드포인트는 도메인의 `routers.py`, 업무 규칙은 도메인 서비스, 앱 공통 자원 수명은 `core`에서 관리한다. 현재 `resources.py`, `config.py`, `clients.py`, `db.py`, `services.py`로 앱 자원·설정·LLM 풀·DB 세션·상태 확인 서비스를 주입한다. `HTTPConnection`으로 HTTP/WebSocket에서 같은 앱 자원에 접근하며, `get_llm_pool`은 사용권을 대여하지 않는다. 게스트 인증 의존성도 구현했다. 나머지 업무 서비스와 체크포인트는 후속 설계다. [실행 안내](../../../README.md)를 참고한다.
 
 ## 파일과 제공 항목
 
@@ -11,7 +11,7 @@
 | `dependencies/clients.py` | 현재 앱의 LLM 풀, 필요한 외부 자원 참조 | lifespan이 소유한 앱 자원 재사용 |
 | `dependencies/services.py` | 저장소·자원을 주입한 도메인 서비스 | 요청 또는 독립 작업 단위 조립 |
 
-인증 토큰 형식·로그인 방식은 미정이다. 서비스에서 사용할 요청자 정보를 만들되, 앱·브라우저의 입력 ID만으로 본인과 권한을 확정하지 않는다. 모임 초대 코드와 본인 세션은 구분한다.
+게스트 인증은 서버 발급 Bearer 토큰이며 해시로 검증한다. 계정 로그인·연결·복구는 미구현이다. 서비스에서 사용할 요청자 정보를 만들되, 앱·브라우저의 입력 ID만으로 본인과 권한을 확정하지 않는다. 모임 초대 코드와 본인 세션은 구분한다.
 
 DB 제공자는 Supabase로 확정하며 앱은 FastAPI를 통해 업무 데이터에 접근한다. Supabase Auth·Storage·Realtime 사용 여부는 별도 결정이다. 서버의 SQL 연결에 사용자 JWT나 RLS 문맥이 자동 적용된다고 가정하지 않고 사용자·모임 권한을 검증한다.
 

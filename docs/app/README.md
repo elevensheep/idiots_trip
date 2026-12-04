@@ -2,7 +2,7 @@
 
 FastAPI 백엔드는 공통 기반인 `api`, `core`, `dependencies`, `utils`와 아래 업무 도메인으로 구성한다. 사용자·게임뿐 아니라 여행·타임라인·사진·에이전트 히스토리도 MVP의 독립된 책임으로 포함한다. `api`는 API 버전과 도메인 router 등록을 관리하고, 각 도메인의 `routers.py`는 엔드포인트를 정의해 요청을 서비스에 전달한다. LLM 클라이언트는 FastAPI 앱 수명에 맞춘 풀로 관리하며 외부 I/O는 비동기로 처리한다.
 
-기존 `src/trip_app` 아래에 FastAPI 기반·비동기 lifespan·설정·JSON 로그·LLM 풀·비동기 업무 DB·의존성 주입과 버전별 router, 공통 metadata·Alembic 환경을 구현했다. `health/`의 상태 확인 API 두 개만 요청을 처리하며, 기존 9개 업무 도메인에는 빈 `routers.py`를 등록했다. 아래 업무 저장 모델·repository·서비스·인증·그래프는 앞으로의 구현 기준이다. 실제 로컬 PostgreSQL로 DB 기반을 검증했으며 Supabase·외부 LLM·도구 연결은 아직 검증하지 않았다. [루트 README](../../README.md)에서 실행·검증·교체 계약을 확인한다.
+기존 `src/trip_app` 아래에 FastAPI 기반·비동기 lifespan·설정·JSON 로그·LLM 풀·비동기 업무 DB·의존성 주입과 버전별 router, 공통 metadata·Alembic 환경을 구현했다. `health/`와 게스트 users·meetings API가 요청을 처리하며 나머지 업무 도메인의 router는 확장 지점이다. 사용자·세션·모임·참여·초대·최소 여행 저장을 구현했다. 나머지 업무 저장·서비스·그래프는 앞으로의 구현 기준이다. 실제 로컬 PostgreSQL로 DB 기반을 검증했으며 Supabase·외부 LLM·도구 연결은 아직 검증하지 않았다. [루트 README](../../README.md)에서 실행·검증·교체 계약을 확인한다.
 
 ## 폴더 안내
 

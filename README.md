@@ -11,7 +11,7 @@ uv sync --locked
 uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8000 --reload --no-access-log
 ```
 
-기본 실행 명령 `uv run --locked trip-app`도 같은 앱을 `127.0.0.1:8000`에서 실행한다. 배포 환경에서는 `--reload`를 제거하고 초기에는 `--workers 1`을 사용한다. 호스팅·인증·실제 Supabase 프로젝트 배포 구성은 아직 없다.
+기본 실행 명령 `uv run --locked trip-app`도 같은 앱을 `127.0.0.1:8000`에서 실행한다. 배포 환경에서는 `--reload`를 제거하고 초기에는 `--workers 1`을 사용한다. 호스팅·실제 Supabase 프로젝트 배포 구성은 아직 없다.
 
 - 생존 확인: `GET http://127.0.0.1:8000/api/v1/health/live` → `{"status":"ok"}`
 - 앱 자원 준비 확인: `GET http://127.0.0.1:8000/api/v1/health/ready` → `{"status":"ready","llm":"unconfigured","database":"unconfigured"}`
@@ -40,11 +40,11 @@ uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8000 --reload 
 ## 코드와 외부 연동 상태
 
 - `main.py`: `create_app(settings=None, llm_client_factory=None)`와 기본 `app`. lifespan에서 앱별 LLM·DB 생성·연결 확인·종료와 자원 게시를 담당한다. 일부 초기화가 실패해도 준비한 자원을 정리한다.
-- `api/router.py` → `api/v1/router.py` → `<domain>/routers.py`: `/api/v1` 라우팅. 상태 확인은 `health/routers.py`에서 서비스로 전달한다. 기존 9개 업무 도메인의 router는 빈 확장 지점이다.
+- `api/router.py` → `api/v1/router.py` → `<domain>/routers.py`: `/api/v1` 라우팅. 상태 확인은 `health/routers.py`에서 서비스로 전달한다. users·meetings는 게스트 인증·모임 참여 API를 제공하며 나머지 업무 도메인의 router는 확장 지점이다.
 - `dependencies`: 앱 자원·설정·LLM 풀·서비스 주입. HTTP와 WebSocket에 사용할 수 있는 `HTTPConnection`으로 자원을 찾는다. 테스트에서는 `dependency_overrides`를 사용할 수 있다.
 - `core`: 불변 설정·JSON 로깅·공급자 중립 LLM 계약과 풀. 요청별 입력을 공유 클라이언트에 저장하지 않는다.
 
-LLM 제공자·SDK·모델은 미정이다. 기본 `UnconfiguredLLMClient`는 네트워크를 사용하지 않고 호출하면 `LLMNotConfiguredError`를 발생시킨다. 테스트의 가짜 클라이언트는 테스트 코드 안에만 있다. Supabase PostgreSQL용 연결·세션·마이그레이션 기반은 구현했으며 실제 Supabase 연결은 아직 검증하지 않았다. LangGraph·Google Maps MCP·검색·인증·GPS·게임·기록·사진·WebSocket도 아직 연동하지 않았다.
+LLM 제공자·SDK·모델은 미정이다. 기본 `UnconfiguredLLMClient`는 네트워크를 사용하지 않고 호출하면 `LLMNotConfiguredError`를 발생시킨다. 테스트의 가짜 클라이언트는 테스트 코드 안에만 있다. Supabase PostgreSQL용 연결·세션·마이그레이션 기반은 구현했으며 실제 Supabase 연결은 아직 검증하지 않았다. 게스트 인증·서버 GPS 검증·모임 참여는 구현했다. LangGraph·Google Maps MCP·검색·모바일 GPS 획득·게임·기록·사진·WebSocket은 아직 연동하지 않았다.
 
 ## LLM 어댑터 교체
 
@@ -114,7 +114,7 @@ DB 자원은 lifespan 소유이며 새 세션 차단·진행 세션 정리·엔�
 
 ## 마이그레이션
 
-공통 모델은 `core/models.py`의 `Base`와 제약 이름 규칙을 사용한다. 런타임의 논리 스키마 `app`은 `DB_SCHEMA`로 번역하고 Alembic도 같은 실제 스키마로 비교한다. 배포 관리자가 전용 스키마와 런타임·DDL 계정 최소 권한을 먼저 준비해야 한다. 현재 업무 모델·revision은 없으며 앱 시작 시 `create_all`·마이그레이션·업무 테이블 생성을 실행하지 않는다.
+공통 모델은 `core/models.py`의 `Base`와 제약 이름 규칙을 사용한다. 런타임의 논리 스키마 `app`은 `DB_SCHEMA`로 번역하고 Alembic도 같은 실제 스키마로 비교한다. 배포 관리자가 전용 스키마와 런타임·DDL 계정 최소 권한을 먼저 준비해야 한다. 게스트 사용자·세션·모임·참여·초대·최소 여행 모델과 초기 revision이 있으며 앱 시작 시 `create_all`·마이그레이션·업무 테이블 생성을 실행하지 않는다.
 
 별도 `MIGRATION_DATABASE_URL`·TLS 설정을 비밀 환경으로 주입한 뒤 저장소 루트에서 실행한다. `uv build`의 소스 배포본에도 Alembic 환경·설정 예시·문서·잠금 파일을 포함한다. wheel은 앱 패키지이므로 마이그레이션 작업에는 저장소 또는 소스 배포본을 별도로 사용한다.
 
@@ -147,3 +147,23 @@ docker stop trip-app-postgres-test
 컨테이너가 준비된 뒤 테스트를 실행한다. 로컬 전용 trust는 테스트 컨테이너에만 사용한다. 실제 PostgreSQL에서 null/queue 모드별 세션 격리·commit/rollback·미완료 정리·취소·연결 상한·획득 및 명령 timeout·마이그레이션 범위를 검증한다. 환경변수가 없으면 `pytest -rs`에 실제 PostgreSQL 미실행 사유가 표시된다. SQLite로 대체하지 않는다. 이 검증은 실제 Supabase session 풀러·TLS·역할·프로젝트 한도를 검증한 결과가 아니다.
 
 기획과 구현 경계는 [문서 목록](docs/README.md), [백엔드 구조](docs/app/README.md), [기술 스택](docs/planning/tech-stack.md)을 참고한다.
+
+## 게스트 인증과 모임 참여
+
+실제 DB를 활성화하고 전용 업무 스키마·권한을 준비한 뒤 `uv run --locked alembic upgrade head`로 초기 업무 revision을 적용한다. 앱 시작 시 자동 적용하지 않는다. `POST /api/v1/users/sessions`에 `{display_name}`을 보내 발급받은 access_token을 `Authorization: Bearer ...` 헤더로 사용한다. 토큰은 발급 때만 반환되며 DB에는 해시만 보관한다.
+
+모임 생성은 UUID `Idempotency-Key`와 `{purpose,location}`을 받는다. location은 latitude·longitude·accuracy_meters·시간대가 있는 measured_at이다. 생성자만 초대 발급·폐기와 목적·조건 변경을 할 수 있다. 참여자는 초대 토큰과 유효 GPS로 참여하고 본인 위치 갱신·탈퇴를 한다. 모임 생성은 초기 여행과 같은 트랜잭션이며 빈 타임라인 사건을 임의 생성하지 않는다. [전체 API 계약](docs/app/api/endpoint.md#구현된-게스트모임-계약)을 따른다.
+
+| 환경 변수 | 개발 기본값 | 의미 |
+| --- | --- | --- |
+| GUEST_SESSION_TTL_SECONDS | 2592000 | 게스트 세션 30일 |
+| INVITE_TTL_SECONDS | 86400 | 초대 24시간 |
+| GPS_MAX_AGE_SECONDS | 60 | 측정 후 허용 시간 |
+| GPS_MAX_ACCURACY_METERS | 50 | 허용 정확도(m) |
+| GPS_MAX_FUTURE_SECONDS | 10 | 미래 측정 시각 허용 오차 |
+
+수치는 설정 가능한 개발 초기값이며 실제 기기·운영 검증값이 아니다. 기준 위치는 생성 당시 생성자 GPS로 고정한다. 목적 변경은 expected_version을 요구하고 충돌은 409다. 생성자 탈퇴는 현재 409이며 소유권 이전·모임 종료는 후속 범위다. 게스트 세션 상실·만료 후 복구와 계정 연결은 아직 없으므로 여행 후 접근을 완성한 것으로 표시하지 않는다. 세션 만료·폐기·탈퇴로 여행 데이터를 자동 삭제하지 않는다.
+
+`tests/integration/test_participation.py`는 기존 TEST_POSTGRES_URL·TEST_POSTGRES_ALLOW_DDL=1 opt-in을 사용한다. 격리된 실제 PostgreSQL에 무작위 스키마를 만들고 Alembic 적용·되돌리기·재적용, 실제 HTTP 인증·모임 원자성·중복 요청·권한·GPS·초대·탈퇴를 검증한다. loopback 주소만 허용하고 실제 Supabase에 DDL을 적용하지 않는다.
+
+목적·조건 PATCH는 생략한 필드를 유지하고 constraints/custom_purpose의 명시적 null은 값을 지운다. purpose=null은 거절하며 기존 값과 합친 최종 목적을 검증한다. expected_version만 보낸 빈 변경은 버전을 증가시키지 않는다. 직접 입력 목적에는 1~100자의 custom_purpose가 필요하다.
