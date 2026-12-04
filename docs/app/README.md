@@ -2,12 +2,13 @@
 
 FastAPI 백엔드는 공통 기반인 `api`, `core`, `dependencies`, `utils`와 아래 업무 도메인으로 구성한다. 사용자·게임뿐 아니라 여행·타임라인·사진·에이전트 히스토리도 MVP의 독립된 책임으로 포함한다. `api`는 API 버전과 도메인 router 등록을 관리하고, 각 도메인의 `routers.py`는 엔드포인트를 정의해 요청을 서비스에 전달한다. LLM 클라이언트는 FastAPI 앱 수명에 맞춘 풀로 관리하며 외부 I/O는 비동기로 처리한다.
 
-현재 실제 코드는 루트 `pyproject.toml`과 `src/trip_app/__init__.py`의 기본 패키지뿐이다. 아래 경로·클래스·엔드포인트는 구현 기준과 제안이며, FastAPI·LLM 풀·DB가 이미 구현됐다는 뜻은 아니다. 기존 문서 폴더 이름을 유지하고 실제 코드는 `src/trip_app` 아래에 대응시킨다.
+기존 `src/trip_app` 아래에 FastAPI 기반·비동기 lifespan·설정·JSON 로그·LLM 풀·비동기 업무 DB·의존성 주입과 버전별 router, 공통 metadata·Alembic 환경을 구현했다. `health/`의 상태 확인 API 두 개만 요청을 처리하며, 기존 9개 업무 도메인에는 빈 `routers.py`를 등록했다. 아래 업무 저장 모델·repository·서비스·인증·그래프는 앞으로의 구현 기준이다. 실제 로컬 PostgreSQL로 DB 기반을 검증했으며 Supabase·외부 LLM·도구 연결은 아직 검증하지 않았다. [루트 README](../../README.md)에서 실행·검증·교체 계약을 확인한다.
 
 ## 폴더 안내
 
-| 문서 폴더 | 역할 | 기준 문서 |
+| 폴더 | 역할 | 기준 문서 |
 | --- | --- | --- |
+| `health/` | 구현된 생존·앱 자원 준비 확인 router·schema·service | [실행 안내](../../README.md) |
 | `api/` | API 버전·공통 prefix·도메인 router 등록 | [API 구조](./api/api.md), [엔드포인트 초안](./api/endpoint.md) |
 | `core/` | 앱 공통 설정·Supabase DB 연결·로그·외부 자원 수명 관리 | [공통 기반](./core/core.md), [설정](./core/config.md), [DB 연결과 세션](./core/database.md), [로그](./core/logger.md), [LLM 클라이언트 풀](./core/client.md) |
 | `dependencies/` | 인증·권한과 DB·LLM 풀·서비스의 FastAPI 의존성 주입 | [의존성 주입](./dependencies/dependencies.md) |
@@ -24,6 +25,8 @@ FastAPI 백엔드는 공통 기반인 `api`, `core`, `dependencies`, `utils`와 
 
 ## 실제 코드 배치 기준
 
+아래는 미구현 업무 파일도 포함하는 전체 구조 기준이다. 현재 구현 범위는 위 설명과 실제 `src/trip_app` 파일을 따른다.
+
 ```text
 src/trip_app/
   __init__.py
@@ -35,11 +38,16 @@ src/trip_app/
   core/
     config.py               # 환경 설정과 검증
     database.py             # Supabase DB 엔진·세션 팩토리·연결 정책 조립
+    models.py               # 공통 Base·업무 스키마 토큰·제약 이름 규칙
     logger.py               # 구조화 로그 설정
     client.py               # 비동기 LLM 어댑터와 풀 수명 관리
+    resources.py            # 준비된 앱 자원 묶음
+  health/                   # 구현된 상태 확인 routers·schemas·service
   dependencies/
     auth.py                 # 요청자·모임 접근 권한
     db.py                   # 요청/작업별 DB 세션 제공
+    resources.py            # HTTPConnection으로 앱 자원 접근
+    config.py               # 현재 앱 설정 주입
     clients.py              # 앱이 소유한 LLM 풀 접근
     services.py             # 도메인 서비스 조립
   users/
