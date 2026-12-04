@@ -68,7 +68,15 @@
 
 ## 저장 기술과 복구
 
-대화·메시지·추천·반응·문맥 요약은 PostgreSQL 업무 테이블에 저장하는 안을 권장한다. 실행 복구에는 PostgreSQL 기반 LangGraph checkpointer를 사용하고, FastAPI 비동기 실행에 맞춰 `AsyncPostgresSaver`를 검증한다. 체크포인트용 드라이버·연결 풀·테이블 관리는 업무용 SQLAlchemy 세션과 구분한다. [LangGraph 메모리 저장 안내](https://docs.langchain.com/oss/python/langgraph/add-memory)
+DB 제공자는 사용자 요청에 따라 **Supabase로 확정**한다. 대화·메시지·추천·반응·문맥 요약은 Supabase가 관리하는 PostgreSQL의 업무 테이블에 저장한다. FastAPI 서버가 SQLAlchemy 비동기 세션·asyncpg로 접근하는 구성을 권장하며, 앱은 FastAPI를 통해 기록을 읽고 쓴다. Supabase Auth·Storage·Realtime 채택 여부는 별도 결정이다.
+
+실행 복구에는 같은 Supabase PostgreSQL의 체크포인트 저장소를 사용하고, FastAPI 비동기 실행에 맞춰 `AsyncPostgresSaver`를 검증한다. 체크포인트용 psycopg 드라이버·비동기 연결·테이블 관리는 업무용 SQLAlchemy 세션과 구분한다. 체크포인터는 실행 범위의 연결 또는 설정으로 활성화한 별도 psycopg 풀을 주입받는다. 업무 기록과 체크포인트가 같은 DB에 있어도 저장 경로를 하나의 원자적 트랜잭션으로 간주하지 않으며, 실패 후 식별자·처리 상태로 정합성을 복구한다. [LangGraph 메모리 저장 안내](https://docs.langchain.com/oss/python/langgraph/add-memory)
+
+연결 설정과 앱 수명은 [DB 연결과 풀](../app/core/database.md), 조정 가능한 값은 [core/config](../app/core/config.md)를 기준으로 한다. 업무용 `DATABASE_URL`·`DB_CONNECTION_MODE`·`DB_SCHEMA`·TLS·풀·시간 제한과 체크포인트용 `CHECKPOINT_DATABASE_URL`·`CHECKPOINT_DB_CONNECTION_MODE`·`CHECKPOINT_DB_SCHEMA`·TLS·풀 값은 각각 config에서 읽는다. `agents`·`histories`는 DSN이나 환경 변수를 직접 읽거나 별도 전역 연결을 생성하지 않는다. 체크포인트 초기화와 마이그레이션의 실행 권한·연결도 런타임 업무 연결과 구분한다.
+
+초기 연결은 무료 플랜에서도 제공되는 Supabase shared Supavisor의 session 모드를 기준으로 한다. 앱의 연결 재사용 풀은 `DB_POOL_MODE=null`로 비활성화하고 SQLAlchemy `NullPool`을 사용한다. `DB_MAX_CONCURRENT_CONNECTIONS`로 worker별 활성 연결 수를 제한한다. 이는 ORM의 `AsyncSession`과 별개이며, 앱의 LLM 풀을 비활성화하는 설정도 아니다.
+
+체크포인트도 `CHECKPOINT_DB_POOL_ENABLED=false`를 기본으로 두고 실행 범위에서 비동기 연결을 생성·종료한다. `CHECKPOINT_DB_MAX_CONCURRENT_CONNECTIONS`로 worker별 동시 연결 상한을 적용한다. 필요할 때 업무용 풀은 `queue`, 체크포인트 풀은 별도 psycopg 풀로 활성화하며 크기·획득 시간 제한을 config에서 조정한다. 배포 환경에서 필요하면 direct 연결로 변경할 수 있다. 전용 pooler는 채택하지 않으며 transaction 모드는 초기 사용 대상에서 제외한다. 앱 풀의 활성 여부와 무관하게 shared session 연결과 worker 수를 포함한 전체 연결 예산을 계산한다. [Supabase 연결 방식](https://supabase.com/docs/guides/database/connecting-to-postgres)
 
 서버 재시작·앱 재접속 시 메시지·처리 상태·관련 추천을 복원한다. 체크포인트가 남아 있더라도 현재 권한·GPS·취소·조건 버전이 유효한지 확인한 뒤 복구한다. 실행 실패를 성공 응답으로 만들거나 복구 중 메시지·추천·타임라인을 중복 생성하지 않는다.
 
@@ -77,6 +85,7 @@
 ## 공유·보관·삭제
 
 - 모임 공유 대화는 해당 모임의 권한 있는 참여자만 열람하는 방식을 기본안으로 둔다. 작성자를 보존하고, 원시 도구 실행 이력·체크포인트는 별도의 서버 운영 접근 범위로 관리한다.
+- 서버의 PostgreSQL 연결에 앱 사용자의 JWT·RLS 문맥이 자동 적용된다고 가정하지 않는다. FastAPI에서 사용자·모임 권한을 계속 검증하고, DB 역할·스키마 권한과 RLS 적용 범위를 별도로 검증한다.
 - 대화 원문·추천 이력·실행 로그·요약·체크포인트의 보관 기간을 각각 정한다. 앱 종료·여행 종료·게스트 세션 만료를 즉시 삭제 조건으로 삼지 않는다. 구체적 기간·인증·복구 정책은 출시 전에 정한다.
 - 대화 삭제와 여행 타임라인·사진 삭제는 별도 동작으로 안내한다. 작성자별 삭제·모임 전체 삭제 권한은 구현 전에 정한다.
 - 삭제된 메시지를 모델에 다시 주입하지 않는다. 관련 요약·캐시·체크포인트를 정리·재구성하고, 진행 중인 실행에도 문맥 버전 변경을 반영해 삭제 내용을 다시 공개하지 않게 한다. 정리 실패는 처리 상태와 재시도로 관리하고, 완료 전에도 삭제된 원문이 조회·모델 입력에 재유입되지 않도록 차단한다.

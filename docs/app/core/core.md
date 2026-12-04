@@ -7,10 +7,11 @@
 | 코드 경로 제안 | 책임 | 문서 |
 | --- | --- | --- |
 | `src/trip_app/core/config.py` | 환경 변수 로딩·형식·범위 검증, 설정 객체 제공 | [환경 설정](./config.md) |
+| `src/trip_app/core/database.py` | Supabase PostgreSQL 엔진·세션 팩토리·설정별 연결 정책 조립 | [DB 연결과 세션](./database.md) |
 | `src/trip_app/core/logger.py` | 로그 초기화, 요청·실행 식별자 연결, 민감 정보 제거 | [로깅](./logger.md) |
 | `src/trip_app/core/client.py` | 비동기 LLM 클라이언트 어댑터·풀 생성·대여·반환·종료 | [LLM 클라이언트 풀](./client.md) |
 
-DB 엔진·세션 팩토리, 체크포인트 저장소와 외부 검색·지도 연결도 앱 자원으로 조립하되, 파일 분리는 실제 구현에서 정한다. 서로 다른 풀을 하나의 LLM 풀 객체로 섞지 않는다.
+DB는 Supabase PostgreSQL을 사용한다. DB 연결·스키마·TLS·앱 풀 활성 여부·한도·시간 제한은 `core/config.py`에서 검증해 `core/database.py`에 전달한다. 초기에는 session 연결과 앱 연결 재사용 비활성 정책을 기준으로 한다. 체크포인트 연결과 외부 검색·지도 연결도 앱 자원으로 조립하고, 서로 다른 자원을 하나의 LLM 풀 객체로 섞지 않는다.
 
 ## 앱 수명
 

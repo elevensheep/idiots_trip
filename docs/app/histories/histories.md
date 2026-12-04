@@ -2,7 +2,7 @@
 
 `histories/`는 모임의 대화와 추천·참여자 반응·도구 실행 이력을 저장하고 다음 요청과 앱 재접속에서 다시 읽을 수 있게 하는 도메인이다. 저장·조회·접근·순서·요약·보관·삭제 정책을 담당한다.
 
-에이전트 히스토리와 문맥 연속성은 확정 요구사항이며, 아래 구조는 구현 기준이다. 현재 히스토리 DB·서비스·요약 기능은 구현하지 않았다. 기준 정책은 [에이전트 히스토리와 문맥 저장](../../planning/agent-history.md)을 따른다.
+에이전트 히스토리와 문맥 연속성은 확정 요구사항이며, DB 제공자는 Supabase로 확정한다. 아래 구조는 구현 기준이며 현재 히스토리 DB·서비스·요약 기능은 구현하지 않았다. 기준 정책은 [에이전트 히스토리와 문맥 저장](../../planning/agent-history.md)을 따른다.
 
 ## 기록별 책임
 
@@ -54,6 +54,12 @@ API 버전·공통 prefix·도메인 router 등록은 [api](../api/api.md)가 �
 5. 대화 조회는 서버 순서와 안정적인 커서로 페이지네이션한다. 재접속 시 요청 처리 상태·관련 추천을 다시 읽고 `message_id`·추천 ID로 중복 표시를 막는다.
 
 서비스와 repository의 DB I/O는 비동기로 수행한다. 독립 task는 DB 세션을 공유하지 않는다. 요청 수명이 끝난 뒤 실행하는 작업은 자체 세션·수명을 확보하며, 호출 도중 취소·재시작돼도 저장 완료 여부를 조회할 수 있도록 처리 상태를 보존한다.
+
+업무 기록은 Supabase가 관리하는 PostgreSQL에 저장하고, SQLAlchemy·asyncpg 기반의 요청·작업별 세션을 주입받는다. 앱은 FastAPI를 통해 접근하며 repository에 Supabase SDK·DSN·환경 변수 조회나 전역 풀 생성을 넣지 않는다. 연결 모드·스키마·TLS·풀 활성 여부·동시 연결 상한·시간 제한은 [core/config](../core/config.md), 앱 수명과 연결 관리는 [core/database](../core/database.md)를 따른다. `agents`의 psycopg 기반 체크포인트 연결은 업무용 세션과 별도로 관리한다.
+
+기본은 shared Supavisor session 연결과 앱의 `DB_POOL_MODE=null`이며, 연결 재사용 없이도 요청별 `AsyncSession`과 worker별 활성 연결 상한을 적용한다. 체크포인트는 `CHECKPOINT_DB_POOL_ENABLED=false`에서 실행별 비동기 연결을 열고 닫는다. 업무용 queue 풀 또는 별도 체크포인트 풀의 활성화는 config에서 선택하며 히스토리 도메인이 결정하지 않는다. Supabase session 연결 모드와 ORM 세션·앱 연결 풀·LLM 풀을 혼동하지 않는다.
+
+Supabase Auth·Storage·Realtime 도입을 이 DB 선택에 포함하지 않는다. 사용자·모임 인가는 서비스에서 계속 확인하며, 백엔드 DB 연결에 사용자의 JWT·RLS 문맥이 자동 적용된다고 가정하지 않는다.
 
 ## 문맥 자료와 요약
 

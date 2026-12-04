@@ -8,7 +8,7 @@
 
 핵심 흐름은 **각자 앱에서 GPS 확인 → 모임 생성·접속 → 목적 선택 → 정보 종합 → 각자 게임 참여 → 결과 저장·결정 → 활동·사진 기록 → 다음 결정 / 타임라인 돌아보기**다. 여행 타임라인·사진·게임 결과와 에이전트 히스토리 저장도 확정 요구사항이다. 국내 우선, 후보 수·게임 규칙·초대 방식·모임 기준 위치 정책은 초기 제안이다. 확정된 방향과 구분하고 요구가 바뀌면 관련 기획을 함께 수정한다.
 
-현재는 기획 문서와 루트 `pyproject.toml`·`src/trip_app`의 Python 기본 패키지가 있다. 사용자 요청에 따라 **FastAPI·Python 백엔드와 LangGraph 직접 제어를 확정**했다. [기술 스택](../planning/tech-stack.md)에 Expo·PostgreSQL·SQLAlchemy·Alembic·WebSocket·MCP 클라이언트와 검색 도구의 권장안을 정리했다. FastAPI·LangGraph 기능과 히스토리 저장은 아직 구현하지 않았고, 현재 선언된 프로젝트 의존성은 비어 있다. 지원 OS·LLM 모델·운영 환경과 서비스 의존성 버전·서버 실행 명령은 미정이다. 작업할 때마다 저장소를 확인하고 실행 안내를 갱신한다.
+현재는 기획 문서와 루트 `pyproject.toml`·`src/trip_app`의 Python 기본 패키지가 있다. 사용자 요청에 따라 **FastAPI·Python 백엔드, Supabase PostgreSQL과 LangGraph 직접 제어를 확정**했다. [기술 스택](../planning/tech-stack.md)에 Expo·SQLAlchemy·Alembic·WebSocket·MCP 클라이언트와 검색 도구의 권장안을 정리했다. FastAPI·Supabase 연결·LangGraph 기능과 히스토리 저장은 아직 구현하지 않았고, 현재 선언된 프로젝트 의존성은 비어 있다. 지원 OS·LLM 모델·운영 환경과 서비스 의존성 버전·서버 실행 명령은 미정이다. 작업할 때마다 저장소를 확인하고 실행 안내를 갱신한다.
 
 ## 문서 읽기 순서
 
@@ -27,6 +27,7 @@
 | 여행 보관·타임라인·사진 구현 | [trips](../app/trips/trips.md), [timeline](../app/timeline/timeline.md), [photos](../app/photos/photos.md) |
 | 그래프 실행과 히스토리 저장 분리 | [agents](../app/agents/agents.md), [histories](../app/histories/histories.md) |
 | LLM 객체 재사용·동시 호출·비동기 처리 | [LLM 클라이언트 풀](../app/core/client.md) |
+| Supabase 접속·DB 세션·환경별 설정 | [DB 연결](../app/core/database.md), [DB 설정](../app/core/config.md#supabase-db-설정) |
 | 우선순위·검증 시나리오 | [검증과 개발 순서](../planning/validation-and-roadmap.md) |
 | 브랜치·커밋·PR | [Git 컨벤션](./git-conventions.md) |
 
@@ -60,6 +61,7 @@
 - 각 기기에서 GPS 권한·서비스·유효한 현재 위치를 확인한다. 실패 시 해당 참여자의 위치 기반 진행을 제한하고 설정·재시도로 복구하며, 지역 입력으로 우회하지 않는다.
 - 앱은 백엔드와 통신하고 서버의 모임·라운드·제출·결정 상태를 따른다. 게임 집계·외부 도구 호출·자격 증명 관리는 서버에서 수행한다.
 - 백엔드는 FastAPI·Python으로 구현한다. 앱 TypeScript와 서버 Python의 계약은 OpenAPI·이벤트 스키마로 연결하며, 기술 스택 문서의 권장 구성을 참고한다.
+- DB는 Supabase PostgreSQL을 사용하고 무료 플랜의 session 연결·앱 연결 재사용 비활성 초기안을 따른다. 환경별 URL·스키마·TLS·연결 한도·timeout·선택적 풀·마이그레이션·체크포인트 설정은 `core/config.py`에 모으고 `core/database.py`가 조립한다. 도메인에 연결값을 하드코딩하지 않는다. Supabase Auth·Storage·Realtime을 자동 도입하지 않는다.
 - [백엔드 폴더 구조](../app/README.md)에 따라 API 버전·도메인 router 등록은 `api`, 엔드포인트 정의·요청 핸들러는 도메인의 `routers.py`, 설정·로그·LLM 풀은 `core`, 요청 자원 주입은 `dependencies`, 업무 규칙은 각 도메인의 서비스에 둔다. 비동기 LLM 풀은 lifespan에서 관리하고 요청마다 재생성하지 않는다. 공유 클라이언트에 대화 상태를 넣거나 동시 task 사이에서 DB 세션을 공유하지 않는다.
 - 여행 보관은 `trips`, 시간순 사건은 `timeline`, 사진은 `photos`, 그래프 실행·복구는 `agents`, 대화·추천·실행 이력은 `histories`에 둔다. 게임·결정 원본은 `games`·`decisions`가 소유하고 타임라인에는 당시 사건과 스냅샷을 연결한다.
 - 에이전트는 LangGraph Python의 `StateGraph`로 상태·노드·엣지·분기를 직접 구성한다. 모델 호출·도구 실행·재시도·질문·종료를 노드와 라우팅 코드로 제어하며, 사전 구성된 에이전트 생성 함수에 흐름을 맡기지 않는다.
