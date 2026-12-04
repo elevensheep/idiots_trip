@@ -1,0 +1,79 @@
+name: Backend verification
+
+on:
+  push:
+    branches: [main, 'feat/**', 'fix/**', 'test/**', 'chore/**']
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: trip_app_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d trip_app_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      TEST_POSTGRES_URL: postgresql://postgres@127.0.0.1:5432/trip_app_test
+      TEST_POSTGRES_ALLOW_DDL: '1'
+    steps:
+      - name: Checkout event revision
+        # Support both Git object formats and fetch the advertised ref by name.
+        run: |
+          case "${#GITHUB_SHA}" in
+            40) object_format=sha1 ;;
+            64) object_format=sha256 ;;
+            *) exit 1 ;;
+          esac
+          git init --object-format="$object_format" .
+          git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "$GITHUB_REF"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install uv and Python
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: '0.12.3'
+          python-version: '3.12'
+          enable-cache: true
+      - name: Install locked dependencies
+        run: uv sync --locked
+      - name: Lint
+        run: uv run --locked ruff check .
+      - name: Check formatting
+        run: uv run --locked ruff format --check .
+      - name: Verify OpenAPI contract
+        run: uv run --locked python scripts/export_openapi.py --check
+      - name: Test against PostgreSQL
+        run: uv run --locked pytest -q -rs --junitxml=backend-test-results.xml
+      - name: Require executed PostgreSQL integration tests
+        run: |
+          uv run --locked python - <<'PY'
+          from xml.etree import ElementTree
+          cases = ElementTree.parse("backend-test-results.xml").findall(".//testcase")
+          integration = [case for case in cases if ".integration." in case.get("classname", "")]
+          assert integration, "PostgreSQL integration tests were not collected"
+          assert not any(case.find("skipped") is not None for case in integration), (
+              "PostgreSQL integration tests must execute without skips in CI"
+          )
+          print(f"Executed {len(integration)} PostgreSQL integration tests")
+          PY
+      - name: Build source and wheel
+        run: uv build

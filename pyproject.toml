@@ -32,7 +32,7 @@ requires = ["uv_build>=0.12.3,<0.13.0"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
-source-include = ["alembic.ini", "migrations/**", ".env.example", "docs/**", "uv.lock", "AGENTS.md"]
+source-include = ["contracts/**", "scripts/export_openapi.py", "alembic.ini", "migrations/**", ".env.example", "docs/**", "uv.lock", "AGENTS.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

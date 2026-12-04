@@ -71,10 +71,13 @@ SDK 생성·인증·모델 선택·실제 호출은 어댑터에서 별도로 �
 
 ## 검증
 
+저장된 [OpenAPI 계약](contracts/openapi.json)과 런타임 스키마를 비교한다. 계약 변경 시 `uv run --locked python scripts/export_openapi.py`로 갱신한다. [앱 연결 전 백엔드 검증 안내](docs/guides/backend-validation.md)에서 PostgreSQL CI와 재접속 검증 절차를 확인할 수 있다.
+
 ```bash
 uv run --locked pytest -q -rs
 uv run --locked ruff check .
 uv run --locked ruff format --check .
+uv run --locked python scripts/export_openapi.py --check
 uv build
 ```
 

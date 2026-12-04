@@ -201,7 +201,7 @@ async def test_auth_dependency_closes_short_session_before_return(monkeypatch):
         {"type": "http", "headers": [(b"authorization", f"Bearer {secret}".encode())]}
     )
     result = await _authenticate(
-        connection, DatabaseDouble(), Settings(_env_file=None), allow_revoked=False
+        _bearer(connection), DatabaseDouble(), Settings(_env_file=None), allow_revoked=False
     )
     assert result == principal and closed
 

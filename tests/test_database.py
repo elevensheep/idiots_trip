@@ -4,6 +4,7 @@ import asyncio
 import logging
 import ssl
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 import pytest
 from sqlalchemy import text
@@ -49,10 +50,11 @@ def test_ssl_modes_are_explicit(mode, verified, hostname):
 
 
 def test_ssl_ca_is_used_and_bad_content_is_safe(tmp_path):
-    # OS 신뢰 루트의 첫 CA를 PEM으로 변환해 실제 SSLContext 경로를 검증한다.
-    der = ssl.create_default_context().get_ca_certs(binary_form=True)[0]
+    # 실행 환경의 시스템 CA 저장소에 의존하지 않는다.
+    pem = (Path(__file__).parent / "fixtures" / "test-ca.pem").read_text()
+    der = ssl.PEM_cert_to_DER_cert(pem)
     cert = tmp_path / "ca.pem"
-    cert.write_text(ssl.DER_cert_to_PEM_cert(der))
+    cert.write_text(pem)
     context = build_ssl_context("verify-full", cert)
     assert context.get_ca_certs(binary_form=True) == [der]
     cert.write_text("invalid private certificate content")
