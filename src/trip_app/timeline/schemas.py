@@ -1,12 +1,13 @@
 """여행 타임라인의 공개 목록과 내부 커서 값."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, Field
 
 from trip_app.decisions.schemas import DecisionView
+from trip_app.games.schemas import GameResultSnapshot
 
 
 class TimelineItem(BaseModel):
@@ -17,8 +18,16 @@ class TimelineItem(BaseModel):
     decision: DecisionView
 
 
+class GameResultTimelineItem(BaseModel):
+    id: UUID
+    type: Literal["game_result"]
+    occurred_at: datetime
+    created_at: datetime
+    game_result: GameResultSnapshot
+
+
 class TimelinePage(BaseModel):
-    items: list[TimelineItem]
+    items: list[Annotated[TimelineItem | GameResultTimelineItem, Field(discriminator="type")]]
     next_cursor: str | None
 
 

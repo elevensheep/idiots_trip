@@ -7,7 +7,7 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
-from trip_app.agents.chat_client import OpenAIChatClient
+from trip_app.agents.chat_client import GeminiChatClient
 from trip_app.agents.graph import RecommendationGraph
 from trip_app.agents.graph.tools.providers import GoogleMapsLookup, TavilySearch
 from trip_app.api.errors import error_response
@@ -106,17 +106,17 @@ def create_app(
             async with AsyncExitStack() as stack:
                 factory = llm_client_factory
                 model = configuration.recommendation_model
-                key = configuration.openai_api_key
+                key = configuration.gemini_api_key
                 if factory is None and model is not None and key is not None:
 
-                    async def openai_factory():
-                        return OpenAIChatClient(
+                    async def gemini_factory():
+                        return GeminiChatClient(
                             model=model,
                             api_key=key.get_secret_value(),
                             timeout=configuration.llm_call_timeout_seconds,
                         )
 
-                    factory = openai_factory
+                    factory = gemini_factory
                 pool = await LLMClientPool.create(
                     factory if factory is not None else create_unconfigured_client,
                     pool_size=configuration.llm_pool_size,

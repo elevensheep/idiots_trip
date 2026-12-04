@@ -75,6 +75,50 @@ class Client:
         self.closed = True
 
 
+def test_default_lifespan_loads_settings_and_owns_db_and_llm_pool(
+    tmp_path, monkeypatch, fake_database
+):
+    clients = []
+
+    def gemini_chat_client(*, model, api_key, timeout):
+        assert model == "test-model"
+        assert api_key == "test-key"
+        assert timeout == 10
+        client = Client()
+        clients.append(client)
+        return client
+
+    env_file = tmp_path / ".env"
+    monkeypatch.setitem(Settings.model_config, "env_file", env_file)
+    monkeypatch.setattr("trip_app.main.GeminiChatClient", gemini_chat_client)
+    application = create_app()
+    env_file.write_text(
+        "DB_ENABLED=true\n"
+        "DATABASE_URL=postgresql://test@127.0.0.1:5432/test\n"
+        "DB_CONNECTION_MODE=direct\n"
+        "DB_SSL_MODE=disable\n"
+        "RECOMMENDATION_MODEL=test-model\n"
+        "GEMINI_API_KEY=test-key\n"
+        "LLM_POOL_SIZE=1\n"
+        "LLM_CALL_TIMEOUT_SECONDS=10\n",
+        encoding="utf-8",
+    )
+    assert application.state.resources is None
+    assert not fake_database.instances and not clients
+
+    with TestClient(application) as client:
+        for _ in range(2):
+            ready = client.get("/api/v1/health/ready").json()
+            assert ready["database"] == "connected"
+            assert ready["llm"] == "configured"
+        assert len(fake_database.instances) == len(clients) == 1
+        assert fake_database.instances[0].checks == 3
+
+    assert application.state.resources is None
+    assert fake_database.instances[0].closed
+    assert clients[0].closed
+
+
 async def test_db_failure_closes_db_and_llm_before_resources_are_published(
     configured, fake_database
 ):

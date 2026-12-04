@@ -64,7 +64,9 @@ def test_ssl_ca_is_used_and_bad_content_is_safe(tmp_path):
 
 
 def test_connect_args_separate_budgets_and_schema():
-    settings = configuration(db_schema="business", db_connect_timeout_seconds=2)
+    settings = configuration(
+        db_schema="business", db_connection_mode="direct", db_connect_timeout_seconds=2
+    )
     runtime = build_connect_args(settings)
     migration = build_connect_args(settings, migration=True)
     assert runtime["server_settings"] == {
@@ -77,6 +79,12 @@ def test_connect_args_separate_budgets_and_schema():
     assert migration["timeout"] == 10
     assert migration["server_settings"]["statement_timeout"] == "120000"
     assert "command_timeout" not in migration
+
+
+def test_session_pooler_connection_does_not_send_startup_settings():
+    settings = configuration(migration_db_connection_mode="session")
+    assert "server_settings" not in build_connect_args(settings)
+    assert "server_settings" not in build_connect_args(settings, migration=True)
 
 
 async def test_engine_pool_selection_and_unused_null_options():

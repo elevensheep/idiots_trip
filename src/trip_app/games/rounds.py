@@ -6,7 +6,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from trip_app.games.schemas import GameResultSnapshot, RoundSnapshot
+from trip_app.core.exceptions import GameRoundMismatchError
+from trip_app.games.schemas import GameResultSnapshot, RoundSnapshot, SubmissionStatus
 
 
 class GameRoundStatus(StrEnum):
@@ -44,3 +45,26 @@ class GameRoundGateway(Protocol):
     async def get_round(self, round_id: UUID) -> GameRoundProgress | None:
         """저장된 라운드 상태와 확정 결과를 반환한다."""
         ...
+
+
+class GameRoundView(GameRoundProgress):
+    submission_status: SubmissionStatus | None
+    participant_statuses: dict[UUID, SubmissionStatus]
+    outcome: str
+    selected_candidate_id: UUID | None
+
+
+class StoredRoundGateway:
+    """요청 트랜잭션에서 읽은 라운드를 그래프의 별도 task에 전달한다."""
+
+    def __init__(self, progress: GameRoundProgress):
+        self.progress = progress
+
+    async def ensure_round(self, round_snapshot: RoundSnapshot) -> None:
+        if self.progress.round != round_snapshot:
+            raise GameRoundMismatchError("요청한 게임 라운드와 저장된 정보가 일치하지 않습니다.")
+
+    async def get_round(self, round_id: UUID) -> GameRoundProgress | None:
+        if self.progress.round.round_id == round_id:
+            return self.progress
+        return None

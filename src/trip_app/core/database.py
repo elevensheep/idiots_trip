@@ -55,15 +55,14 @@ def build_connect_args(settings: Settings, *, migration: bool = False) -> dict[s
             getattr(settings, f"{prefix}_ssl_mode"), getattr(settings, f"{prefix}_ssl_root_cert")
         ),
         "timeout": getattr(settings, f"{prefix}_connect_timeout_seconds"),
-        "server_settings": {
-            "search_path": f'"{settings.db_schema}",pg_catalog',
+    }
+    if getattr(settings, f"{prefix}_connection_mode") == "direct":
+        # 공유 풀러가 전달하지 않는 startup 설정은 연결 후 SQL로 적용한다.
+        args["server_settings"] = {
+            "search_path": "pg_catalog" if migration else f'"{settings.db_schema}",pg_catalog',
             "statement_timeout": str(getattr(settings, f"{prefix}_statement_timeout_ms")),
             "lock_timeout": str(getattr(settings, f"{prefix}_lock_timeout_ms")),
-        },
-    }
-    if migration:
-        # Alembic의 default schema 생략 규칙과 업무 스키마 비교가 충돌하지 않게 한다.
-        args["server_settings"]["search_path"] = "pg_catalog"
+        }
     if not migration:
         args["command_timeout"] = settings.db_command_timeout_seconds
     return args

@@ -9,9 +9,9 @@
 
 ## 현재 구현 상태
 
-`src/trip_app`에 FastAPI 기반, 게스트 세션·모임·여행, LangGraph 추천·후보 조회, 최종 결정 확정·조회와 여행 타임라인 조회를 구현했다. 복불복 그래프는 게임 라운드를 열고, 참가자 게임 결과가 확정되면 승자 또는 동점 후보를 반환하는 내부 계약을 제공한다. 실제 로컬 PostgreSQL 16으로 서버 흐름을 검증하며, Google Maps MCP·Tavily 어댑터는 모의 HTTP 응답으로 검증한다. 실제 Supabase·외부 추천 제공자·기기 GPS 검증과 모바일 앱, 게임 규칙·제출·집계·DB 저장, 사진, 계정 복구, 외부 LLM은 후속 단계다. [서버 실행 안내](../README.md) · [백엔드 검증 가이드](./guides/backend-validation.md)
+`src/trip_app`에 게스트 세션·모임·여행, LangGraph 추천·후보 조회, 후보 점수 게임·집계, 최종 결정과 여행 타임라인을 구현했다. 앱의 HTTP 요청은 게이트웨이와 Celery를 거쳐 업무 FastAPI로 전달한다. 업무 DB는 Supabase PostgreSQL을 사용하며 로컬 PostgreSQL 16으로 통합 테스트를 실행한다. 실제 Supabase와 외부 제공자 연결 검증, 모바일 앱과 기기 GPS, 사진, 계정 복구는 후속 단계다. [서버 실행 안내](../README.md) · [백엔드 검증 가이드](./guides/backend-validation.md)
 
-확정 요구사항과 초기 권장안은 각 문서의 상태·설명을 따른다. LLM 제공자·모델, 인증·여행 후 복구 방식, GPS 유효성 기준, 사진 스토리지·한도, 풀 크기·시간 제한 등은 구현·검증 과정에서 정하고 관련 문서를 함께 갱신한다.
+확정 요구사항과 초기 권장안은 각 문서의 상태·설명을 따른다. Gemini 모델 이름, 인증·여행 후 복구 방식, GPS 유효성 기준, 사진 스토리지·한도, 풀 크기·시간 제한 등은 구현·검증 과정에서 정하고 관련 문서를 함께 갱신한다.
 
 ## 폴더와 파일 이름
 
@@ -41,6 +41,7 @@
 | [모임](./app/meetings/meetings.md) · [결정](./app/decisions/decisions.md) | 참여·GPS·현재 목적과 최종 선택·변경 이력 |
 | [LLM 클라이언트 풀](./app/core/client.md) | lifespan 수명, 비동기 대여·반환, 동시 호출·대기 제한과 종료 |
 | [Supabase DB](./app/core/database.md) · [DB 설정](./app/core/config.md#supabase-db-설정) | 무료 플랜 session 연결, 앱 풀 선택, 환경별 연결·스키마·TLS·한도·시간 제한 |
+| [백엔드 구현 현황과 인수인계](./planning/backend-progress.md) | 완료 작업, PR 상태, 검증 결과, 복불복 서비스 연동과 후속 범위 |
 | [검증과 개발 순서](./planning/validation-and-roadmap.md) | 검증 가설, 측정 지표, 단계별 산출물 |
 | [Git 컨벤션](./guides/git-conventions.md) | 브랜치 이름, 커밋 메시지, PR·병합과 기본 작업 순서 |
 | [앱 연결 전 백엔드 검증](./guides/backend-validation.md) | 준비 상태·OpenAPI 계약·CI·독립 클라이언트·서버 재시작·실제 기기 검증 경계 |

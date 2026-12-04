@@ -1,6 +1,6 @@
 # database: Supabase 연결과 비동기 세션
 
-DB는 **Supabase가 관리하는 PostgreSQL**을 사용한다. ORM·트랜잭션·비동기 접근은 SQLAlchemy asyncio·asyncpg로 구현했다. LangGraph 체크포인트의 별도 psycopg 연결은 후속 설계다. 업무용 엔진·세션·한도·Alembic 환경을 구현했고 실제 PostgreSQL 16의 격리·트랜잭션을 검증했다. 실제 Supabase 프로젝트·session 풀러·TLS 연결은 아직 검증하지 않았다. [실행·통합 검증 안내](../../../README.md#업무-db-연결과-세션)를 따른다.
+업무 DB는 개발 서버와 배포 환경에서 **Supabase가 관리하는 PostgreSQL**을 사용한다. ORM·트랜잭션·비동기 접근은 SQLAlchemy asyncio·asyncpg로 구현했다. PostgreSQL 16 컨테이너는 로컬·CI 통합 테스트에서 격리와 트랜잭션을 검증하는 데 사용한다. 실제 Supabase 프로젝트·session 풀러·TLS 연결은 아직 검증하지 않았다. LangGraph 체크포인트의 별도 psycopg 연결은 후속 설계다. [Supabase를 사용하는 서버 실행 안내](../../../README.md#설치와-실행)
 
 앱은 FastAPI와 통신하고 백엔드가 SQL 연결을 관리한다. Supabase Auth·Storage·Realtime과 Python SDK의 Data API 사용은 별도 결정이다. DB 제공자 선택이 기존 게임 트랜잭션·참여 권한·사진 파일 정책을 자동 변경하지 않는다.
 

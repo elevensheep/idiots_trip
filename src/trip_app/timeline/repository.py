@@ -3,10 +3,12 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import Row, select, tuple_
+from sqlalchemy import Row, and_, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trip_app.decisions.models import Decision
+from trip_app.games.models import GameRound
+from trip_app.games.rounds import GameRoundStatus
 from trip_app.timeline.models import TimelineEvent
 from trip_app.timeline.schemas import TimelineCursor
 from trip_app.trips.models import Trip
@@ -21,11 +23,25 @@ class TimelineRepository:
 
     async def page(
         self, trip_id: UUID, limit: int, before: TimelineCursor | None
-    ) -> Sequence[Row[tuple[TimelineEvent, Decision]]]:
+    ) -> Sequence[Row[tuple[TimelineEvent, Decision | None, GameRound | None]]]:
         query = (
-            select(TimelineEvent, Decision)
-            .join(Decision, Decision.id == TimelineEvent.decision_id)
-            .where(TimelineEvent.trip_id == trip_id, Decision.trip_id == trip_id)
+            select(TimelineEvent, Decision, GameRound)
+            .outerjoin(
+                Decision,
+                and_(Decision.id == TimelineEvent.decision_id, Decision.trip_id == trip_id),
+            )
+            .outerjoin(
+                GameRound,
+                and_(
+                    GameRound.id == TimelineEvent.game_round_id,
+                    GameRound.trip_id == trip_id,
+                    GameRound.status == GameRoundStatus.COMPLETED.value,
+                ),
+            )
+            .where(
+                TimelineEvent.trip_id == trip_id,
+                or_(Decision.id.is_not(None), GameRound.id.is_not(None)),
+            )
         )
         if before is not None:
             query = query.where(

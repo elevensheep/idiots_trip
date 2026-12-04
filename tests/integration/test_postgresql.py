@@ -242,12 +242,14 @@ async def test_failed_login_releases_admission_and_hides_driver_message(database
         await db.aclose()
 
 
-async def test_alembic_uses_only_prepared_business_schema(database, monkeypatch):
+@pytest.mark.parametrize("connection_mode", ["direct", "session"])
+async def test_alembic_uses_only_prepared_business_schema(database, monkeypatch, connection_mode):
     from alembic import command
     from alembic.config import Config
 
     db, schema = database
     monkeypatch.setenv("MIGRATION_DATABASE_URL", TEST_URL)
+    monkeypatch.setenv("MIGRATION_DB_CONNECTION_MODE", connection_mode)
     monkeypatch.setenv("MIGRATION_DB_SSL_MODE", "disable")
     monkeypatch.setenv("DB_SCHEMA", schema)
     config = Config("alembic.ini")
