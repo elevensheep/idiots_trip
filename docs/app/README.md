@@ -9,7 +9,7 @@ FastAPI 백엔드는 공통 기반인 `api`, `core`, `dependencies`, `utils`와 
 | 문서 폴더 | 역할 | 기준 문서 |
 | --- | --- | --- |
 | `api/` | API 버전·공통 prefix·도메인 router 등록 | [API 구조](./api/api.md), [엔드포인트 초안](./api/endpoint.md) |
-| `core/` | 앱 공통 설정·로그·외부 자원 수명 관리 | [공통 기반](./core/core.md), [설정](./core/config.md), [로그](./core/logger.md), [LLM 클라이언트 풀](./core/client.md) |
+| `core/` | 앱 공통 설정·Supabase DB 연결·로그·외부 자원 수명 관리 | [공통 기반](./core/core.md), [설정](./core/config.md), [DB 연결과 세션](./core/database.md), [로그](./core/logger.md), [LLM 클라이언트 풀](./core/client.md) |
 | `dependencies/` | 인증·권한과 DB·LLM 풀·서비스의 FastAPI 의존성 주입 | [의존성 주입](./dependencies/dependencies.md) |
 | `users/` | 사용자 식별·프로필·세션의 업무 규칙과 저장 | [사용자 도메인](./users/users.md) |
 | `meetings/` | 모임·참여자·초대·현재 목적·GPS 준비 상태 | [모임 도메인](./meetings/meetings.md) |
@@ -34,6 +34,7 @@ src/trip_app/
       router.py             # /api/v1 아래 도메인 routers 등록
   core/
     config.py               # 환경 설정과 검증
+    database.py             # Supabase DB 엔진·세션 팩토리·연결 정책 조립
     logger.py               # 구조화 로그 설정
     client.py               # 비동기 LLM 어댑터와 풀 수명 관리
   dependencies/
@@ -99,11 +100,13 @@ flowchart TD
     D --> S[도메인 service]
     H --> S
     S --> R[도메인 repository]
-    R --> DB[(업무 DB)]
+    R --> DB[(Supabase PostgreSQL)]
     S --> P[주입된 LLM 풀 / 도구 어댑터]
 ```
 
 도메인의 `routers.py`는 인증 의존성 연결·입력 검증·서비스 호출·응답 변환을 맡고, `api`는 버전·prefix·router 등록에 집중한다. 서비스는 게임 집계와 접근·상태 전이 같은 업무 규칙을 처리하고 HTTP 요청 객체에 의존하지 않는다. 저장소는 DB 접근을 맡고 HTTP 응답을 만들지 않는다. `core`는 도메인이나 API를 역으로 import하지 않는다.
+
+DB는 Supabase PostgreSQL을 사용한다. 환경별 연결·스키마·TLS·한도·시간 제한·앱 연결 재사용 정책은 [config](./core/config.md#supabase-db-설정)에 두고 [database](./core/database.md)에서 조립한다. 초기에는 무료 플랜의 session 연결과 앱 풀 비활성을 기준으로 하며 요청별 DB 세션·LLM 풀과 구분한다. Supabase Auth·Storage·Realtime은 별도 결정이다.
 
 LLM 풀·공유 그래프 객체에 요청별 메시지·GPS·대화 상태를 전역 가변 필드로 보관하지 않는다. 그래프 입력·상태는 실행별로 전달하고, 대화 연속성과 체크포인트는 서버가 검증한 대화·스레드 범위로 관리한다. 대화 상태는 [에이전트 히스토리](../planning/agent-history.md), 여행 기록은 [타임라인 정책](../product/timeline.md)에 따라 별도로 저장한다.
 
