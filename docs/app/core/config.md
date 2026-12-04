@@ -17,7 +17,7 @@
 | 지도·검색 | `GOOGLE_MAPS_API_KEY`, `TAVILY_API_KEY`, `RECOMMENDATION_TOOL_TIMEOUT_SECONDS` | 키가 있는 도구를 구성하며 호출 제한은 기본 8초, 최대 30초 |
 | 사진 | 제공자별 URL·자격 증명·업로드 한도 | 후속 구현에서 구체화 |
 
-풀 크기·시간·재시도 기본값은 부하·비용·응답 시간 검증 후 정한다. 추천에 사용할 모델은 `RECOMMENDATION_MODEL`로 지정한다. 모델을 설정하지 않은 로컬 기반 모드에서는 추천 실행이 `tool_failed`로 종료된다. 도구 선택 기준은 [추천 프롬프트](../../../src/trip_app/agents/prompts.py)에 둔다.
+풀 크기·시간·재시도 기본값은 부하·비용·응답 시간 검증 후 정한다. 추천에 사용할 모델은 `RECOMMENDATION_MODEL`로 지정한다. 모델을 설정하지 않은 로컬 기반 모드에서는 추천 실행이 `tool_failed`로 종료된다. 도구 선택 기준은 [추천 프롬프트](../../../src/trip_app/agents/prompts/information.yml)에 둔다.
 
 ## Supabase DB 설정
 

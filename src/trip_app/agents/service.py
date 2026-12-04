@@ -7,10 +7,12 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from trip_app.agents.graph import GraphState, RecommendationContext, RecommendationGraph
+from trip_app.agents.graph import RecommendationContext, RecommendationGraph
+from trip_app.agents.graph.common.information_state import InformationState
+from trip_app.agents.graph.common.status import GraphStatus
 from trip_app.agents.schemas import RecommendationView
 from trip_app.core.config import Settings
-from trip_app.core.domain_errors import DomainError
+from trip_app.core.exceptions import DomainError
 from trip_app.dependencies.auth import Principal
 from trip_app.histories.models import RecommendationCandidate, RecommendationRun
 from trip_app.meetings.service import MeetingService, gps_ready
@@ -31,8 +33,8 @@ class RecommendationService:
         )
         status = run.status
         finished_at = run.finished_at
-        if status == "running" and run.expires_at <= datetime.now(UTC):
-            status, finished_at = "tool_failed", run.expires_at
+        if status == GraphStatus.RUNNING and run.expires_at <= datetime.now(UTC):
+            status, finished_at = GraphStatus.TOOL_FAILED, run.expires_at
         return RecommendationView(
             id=run.id,
             meeting_id=run.meeting_id,
@@ -72,15 +74,15 @@ class RecommendationService:
                 update(RecommendationRun)
                 .where(
                     RecommendationRun.meeting_id == meeting_id,
-                    RecommendationRun.status == "running",
+                    RecommendationRun.status == GraphStatus.RUNNING,
                     RecommendationRun.expires_at <= now,
                 )
-                .values(status="tool_failed", finished_at=RecommendationRun.expires_at)
+                .values(status=GraphStatus.TOOL_FAILED, finished_at=RecommendationRun.expires_at)
             )
             running = await self.session.scalar(
                 select(RecommendationRun.id).where(
                     RecommendationRun.meeting_id == meeting_id,
-                    RecommendationRun.status == "running",
+                    RecommendationRun.status == GraphStatus.RUNNING,
                 )
             )
             if running is not None:
@@ -102,7 +104,7 @@ class RecommendationService:
                 constraints=context.constraints,
                 base_latitude=context.latitude,
                 base_longitude=context.longitude,
-                status="running",
+                status=GraphStatus.RUNNING,
                 started_at=now,
                 expires_at=now + timedelta(seconds=self.run_timeout + 8),
             )
@@ -114,22 +116,22 @@ class RecommendationService:
             async with asyncio.timeout(self.run_timeout):
                 result = await self.graph.run(context)
         except TimeoutError:
-            result = {"status": "tool_failed"}
+            result = {"status": GraphStatus.TOOL_FAILED}
         # 요청 취소 또는 프로세스 종료로 저장이 중단되면 만료 후 새 요청이 실행권을 회수한다.
         return await self._complete(meeting_id, run_id, actor, result)
 
     async def _complete(
-        self, meeting_id: UUID, run_id: UUID, actor: Principal, result: GraphState
+        self, meeting_id: UUID, run_id: UUID, actor: Principal, result: InformationState
     ) -> RecommendationView:
         async with self.session.begin():
             meeting, membership = await self.meetings.authorize(meeting_id, actor, lock=True)
             run = await self.session.get(RecommendationRun, run_id, populate_existing=True)
             now = datetime.now(UTC)
-            if run.status != "running" or run.expires_at <= now:
+            if run.status != GraphStatus.RUNNING or run.expires_at <= now:
                 return await self._view(run)
             run.finished_at = now
             if meeting.version != run.meeting_version:
-                run.status = "stale"
+                run.status = GraphStatus.STALE
                 return await self._view(run)
             run.status = result["status"]
             run.failed_sources = result.get("failed_sources", [])

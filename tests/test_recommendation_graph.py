@@ -6,7 +6,7 @@ import json
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from trip_app.agents.graph import RecommendationContext, RecommendationGraph, SourceCandidate
-from trip_app.agents.prompts import TOOL_SELECTION_PROMPT
+from trip_app.agents.prompts import information_prompt
 from trip_app.core.client import LLMToolCall
 
 CONTEXT = RecommendationContext("cafe", None, None, 37.5, 127.0)
@@ -89,7 +89,7 @@ async def test_prompt_and_model_control_selected_tools(recommendation_pool):
     assert result["status"] == "insufficient_candidates"
     assert invoked == [CONTEXT]
     (request,) = requests
-    assert request.messages[0].content == TOOL_SELECTION_PROMPT
+    assert request.messages[0].content == information_prompt()
     assert json.loads(request.messages[1].content) == {
         "purpose": "cafe",
         "custom_purpose": None,

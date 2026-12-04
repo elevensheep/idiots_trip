@@ -1,11 +1,16 @@
-"""허용된 메타데이터만 기록하는 표준 logging 기반 JSON 로그."""
+"""structlog으로 허용된 메타데이터를 JSON으로 기록한다."""
 
-import json
 import logging
-import math
 import re
+import sys
+from collections.abc import Callable
 from contextvars import ContextVar
 from datetime import UTC, datetime
+
+import structlog
+from structlog.processors import JSONRenderer
+from structlog.stdlib import BoundLogger, ExtraAdder, ProcessorFormatter, filter_by_level
+from structlog.typing import EventDict
 
 from trip_app.core.config import Settings
 
@@ -17,6 +22,8 @@ _REQUEST_ID = re.compile(r"[a-zA-Z0-9_-]{1,128}\Z")
 _ROUTE = re.compile(r"/[a-zA-Z0-9_./{}:-]{0,255}\Z")
 _METHODS = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "CONNECT", "TRACE"}
 _LEVELS = {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}
+_IDENTIFIER_FIELDS = ("error_code", "graph", "node", "status")
+_MEASUREMENT_FIELDS = ("duration_ms", "in_use", "waiting", "acquire_wait_ms")
 _HANDLER_MARKER = "_trip_app_json_handler"
 
 
@@ -24,50 +31,92 @@ def _identifier(value: object) -> str | None:
     return value if isinstance(value, str) and _IDENTIFIER.fullmatch(value) else None
 
 
-class JsonFormatter(logging.Formatter):
-    """정적 이벤트 이름·허용 메타데이터만 기록하며 예외 본문은 출력하지 않는다."""
+def _stdlib_event(_logger: object, _method: str, event: EventDict) -> EventDict:
+    record = event["_record"]
+    positional_args = event.pop("positional_args", ())
+    event["event"] = _identifier(getattr(record, "event", None)) or (
+        None if positional_args else _identifier(record.msg)
+    )
+    return event
 
-    def __init__(self, environment: str) -> None:
-        super().__init__()
-        self.environment = environment
 
-    def format(self, record: logging.LogRecord) -> str:
-        event = _identifier(getattr(record, "event", None))
-        if event is None and not record.args:
-            event = _identifier(record.msg)
-        payload: dict[str, object] = {
+def _allow_metadata(environment: str) -> Callable[[object, str, EventDict], EventDict]:
+    def sanitize(_logger: object, _method: str, event: EventDict) -> EventDict:
+        record = event["_record"]
+        name = None if event.get("positional_args") else _identifier(event.get("event"))
+        payload = {
             "timestamp": datetime.fromtimestamp(record.created, tz=UTC)
             .isoformat(timespec="milliseconds")
             .replace("+00:00", "Z"),
             "service": "trip_app",
-            "environment": environment_context.get() or self.environment,
+            "environment": environment_context.get() or environment,
             "level": record.levelname if record.levelname in _LEVELS else "INFO",
-            "event": event or "log.event",
+            "event": name or "log.event",
         }
         request_id = request_id_context.get()
         if isinstance(request_id, str) and _REQUEST_ID.fullmatch(request_id):
             payload["request_id"] = request_id
-        error_code = _identifier(getattr(record, "error_code", None))
-        if error_code is not None:
-            payload["error_code"] = error_code
-        method = getattr(record, "method", None)
+        for field in _IDENTIFIER_FIELDS:
+            if (value := _identifier(event.get(field))) is not None:
+                payload[field] = value
+        method = event.get("method")
         if isinstance(method, str) and method in _METHODS:
             payload["method"] = method
-        route_template = getattr(record, "route_template", None)
+        route_template = event.get("route_template")
         if isinstance(route_template, str) and _ROUTE.fullmatch(route_template):
             payload["route_template"] = route_template
-        status_code = getattr(record, "status_code", None)
+        status_code = event.get("status_code")
         if type(status_code) is int and 100 <= status_code <= 599:
             payload["status_code"] = status_code
-        for name in ("duration_ms", "in_use", "waiting", "acquire_wait_ms"):
-            value = getattr(record, name, None)
-            if type(value) in (int, float) and math.isfinite(value) and value >= 0:
-                payload[name] = value
-        if record.exc_info is not None and record.exc_info[0] is not None:
-            exception_type = _identifier(record.exc_info[0].__name__)
-            if exception_type is not None:
-                payload["exception_type"] = exception_type
-        return json.dumps(payload, ensure_ascii=False, allow_nan=False)
+        for field in _MEASUREMENT_FIELDS:
+            value = event.get(field)
+            if type(value) in (int, float) and 0 <= value <= sys.float_info.max:
+                payload[field] = value
+        exc_info = event.get("exc_info")
+        if exc_info is True:
+            exc_info = sys.exc_info()
+        if isinstance(exc_info, tuple) and exc_info and isinstance(exc_info[0], type):
+            if (name := _identifier(exc_info[0].__name__)) is not None:
+                payload["exception_type"] = name
+        return payload
+
+    return sanitize
+
+
+def get_logger(name: str) -> BoundLogger:
+    """전역 structlog 설정과 독립적인 앱 로거를 반환한다."""
+    return structlog.wrap_logger(
+        logging.getLogger(name),
+        processors=[filter_by_level, ProcessorFormatter.wrap_for_formatter],
+        wrapper_class=BoundLogger,
+        context_class=dict,
+    ).bind()
+
+
+def _json_formatter(environment: str) -> ProcessorFormatter:
+    return ProcessorFormatter(
+        foreign_pre_chain=[
+            _stdlib_event,
+            ExtraAdder(
+                allow=(
+                    *_IDENTIFIER_FIELDS,
+                    *_MEASUREMENT_FIELDS,
+                    "method",
+                    "route_template",
+                    "status_code",
+                )
+            ),
+        ],
+        processors=[
+            _allow_metadata(environment),
+            JSONRenderer(ensure_ascii=False, allow_nan=False),
+        ],
+        use_get_message=False,
+        pass_foreign_args=True,
+    )
+
+
+JsonFormatter = _json_formatter
 
 
 def configure_logging(settings: Settings) -> None:

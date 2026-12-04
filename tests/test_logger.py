@@ -4,9 +4,10 @@ import json
 import logging
 
 import pytest
+from structlog.stdlib import ProcessorFormatter
 
 from trip_app.core.config import Settings
-from trip_app.core.logger import JsonFormatter, configure_logging, request_id_context
+from trip_app.core.logger import JsonFormatter, configure_logging, get_logger, request_id_context
 
 
 def make_record(message="request.completed", *, args=(), exc_info=None, **extra):
@@ -144,3 +145,34 @@ def test_logging_configuration_is_repeatable_and_preserves_root(app_logger):
     lines = output.getvalue().splitlines()
     assert len(lines) == 1
     assert json.loads(lines[0])["environment"] == "production"
+
+
+def test_structlog_node_metadata_and_exception_class_are_sanitized(app_logger):
+    configure_logging(Settings(_env_file=None, app_env="test"))
+    (handler,) = (h for h in app_logger.handlers if getattr(h, "_trip_app_json_handler", False))
+    assert isinstance(handler.formatter, ProcessorFormatter)
+    output = io.StringIO()
+    handler.setStream(output)
+    logger = get_logger("trip_app.agents.graph").bind(graph="information", node="collect")
+
+    try:
+        raise ValueError("private-api-key")
+    except ValueError:
+        logger.warning(
+            "graph.node.failed",
+            status="failed",
+            duration_ms=12,
+            exc_info=True,
+            prompt="private-prompt",
+            response="private-model-output",
+        )
+
+    (line,) = output.getvalue().splitlines()
+    payload = json.loads(line)
+    assert payload["event"] == "graph.node.failed"
+    assert payload["graph"] == "information"
+    assert payload["node"] == "collect"
+    assert payload["status"] == "failed"
+    assert payload["duration_ms"] == 12
+    assert payload["exception_type"] == "ValueError"
+    assert "private-" not in line

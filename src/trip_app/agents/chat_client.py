@@ -8,7 +8,8 @@ from langchain_openai import ChatOpenAI
 from langsmith import tracing_context
 from openai import OpenAIError
 
-from trip_app.core.client import LLMPoolError, LLMRequest, LLMResponse, LLMToolCall
+from trip_app.core.client import LLMRequest, LLMResponse, LLMToolCall
+from trip_app.core.exceptions import LLMPoolError
 
 
 class OpenAIChatClient:

@@ -1,9 +1,3 @@
-"""외부 응답에 허용한 정적 업무 오류."""
+"""기존 업무 예외 import 경로와의 호환을 위한 모듈."""
 
-
-class DomainError(Exception):
-    def __init__(self, status_code: int, code: str, message: str) -> None:
-        super().__init__(code)
-        self.status_code = status_code
-        self.code = code
-        self.message = message
+from trip_app.core.exceptions import DomainError as DomainError

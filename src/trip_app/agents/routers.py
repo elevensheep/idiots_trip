@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from trip_app.agents.schemas import RecommendationView
 from trip_app.agents.service import RecommendationService
 from trip_app.api.errors import error_responses
-from trip_app.core.resources import AppNotReadyError, AppResources
+from trip_app.core.exceptions import AppNotReadyError
+from trip_app.core.resources import AppResources
 from trip_app.dependencies.auth import Principal, get_current_user
 from trip_app.dependencies.db import get_db_session
 from trip_app.dependencies.resources import get_resources

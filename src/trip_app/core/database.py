@@ -18,37 +18,15 @@ from sqlalchemy.pool import AsyncAdaptedQueuePool, NullPool
 from sqlalchemy.util import await_only
 
 from trip_app.core.config import Settings
-
-
-class DatabaseError(RuntimeError):
-    """외부 예외·접속 정보를 포함하지 않는 DB 오류."""
-
-    def __init__(self, *args: object) -> None:
-        super().__init__("Database operation failed.")
-
-
-class DatabaseNotConfiguredError(DatabaseError):
-    pass
-
-
-class DatabaseClosedError(DatabaseError):
-    pass
-
-
-class DatabaseAcquireTimeoutError(DatabaseError):
-    pass
-
-
-class DatabaseCommandTimeoutError(DatabaseError):
-    pass
-
-
-class DatabaseUnavailableError(DatabaseError):
-    pass
-
-
-class DatabaseSessionOwnershipError(DatabaseError):
-    pass
+from trip_app.core.exceptions import (
+    DatabaseAcquireTimeoutError,
+    DatabaseClosedError,
+    DatabaseCommandTimeoutError,
+    DatabaseError,
+    DatabaseSessionOwnershipError,
+    DatabaseUnavailableError,
+)
+from trip_app.core.exceptions import DatabaseNotConfiguredError as DatabaseNotConfiguredError
 
 
 def build_ssl_context(mode: str, root_cert: Path | None = None) -> ssl.SSLContext | bool:

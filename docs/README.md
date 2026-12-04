@@ -9,7 +9,7 @@
 
 ## 현재 구현 상태
 
-`src/trip_app`에 FastAPI 기반, 게스트 세션·모임·여행, LangGraph 추천·후보 조회, 최종 결정 확정·조회와 여행 타임라인 조회를 구현했다. 게임은 내부 라운드·결과 스냅샷 계약까지 구현했다. 실제 로컬 PostgreSQL 16으로 서버 흐름을 검증하며, Google Maps MCP·Tavily 어댑터는 모의 HTTP 응답으로 검증한다. 실제 Supabase·외부 추천 제공자·기기 GPS 검증과 모바일 앱, 게임 실행, 사진, 계정 복구, 외부 LLM은 후속 단계다. [서버 실행 안내](../README.md) · [백엔드 검증 가이드](./guides/backend-validation.md)
+`src/trip_app`에 FastAPI 기반, 게스트 세션·모임·여행, LangGraph 추천·후보 조회, 최종 결정 확정·조회와 여행 타임라인 조회를 구현했다. 게임은 내부 라운드·결과 스냅샷 계약과 복불복 추첨 그래프를 구현했다. 실제 로컬 PostgreSQL 16으로 서버 흐름을 검증하며, Google Maps MCP·Tavily 어댑터는 모의 HTTP 응답으로 검증한다. 실제 Supabase·외부 추천 제공자·기기 GPS 검증과 모바일 앱, 게임 실행, 사진, 계정 복구, 외부 LLM은 후속 단계다. [서버 실행 안내](../README.md) · [백엔드 검증 가이드](./guides/backend-validation.md)
 
 확정 요구사항과 초기 권장안은 각 문서의 상태·설명을 따른다. LLM 제공자·모델, 인증·여행 후 복구 방식, GPS 유효성 기준, 사진 스토리지·한도, 풀 크기·시간 제한 등은 구현·검증 과정에서 정하고 관련 문서를 함께 갱신한다.
 

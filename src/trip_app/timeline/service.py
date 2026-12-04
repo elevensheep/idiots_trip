@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trip_app.core.config import Settings
-from trip_app.core.domain_errors import DomainError
+from trip_app.core.exceptions import DomainError
 from trip_app.decisions.schemas import DecisionView
 from trip_app.dependencies.auth import Principal
 from trip_app.meetings.service import MeetingService

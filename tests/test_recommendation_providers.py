@@ -6,7 +6,7 @@ import httpx2
 import pytest
 
 from trip_app.agents.graph import ProviderUnavailable, RecommendationContext
-from trip_app.agents.providers import GoogleMapsLookup, TavilySearch
+from trip_app.agents.graph.tools.providers import GoogleMapsLookup, TavilySearch
 
 _CONTEXT = RecommendationContext(
     purpose="cafe",

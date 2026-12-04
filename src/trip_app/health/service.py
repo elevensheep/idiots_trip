@@ -1,7 +1,8 @@
 from dataclasses import dataclass
 
-from trip_app.core.client import LLMClientPool, PoolClosedError, PoolUnavailableError
+from trip_app.core.client import LLMClientPool
 from trip_app.core.database import Database
+from trip_app.core.exceptions import PoolClosedError, PoolUnavailableError
 from trip_app.health.schemas import Liveness, Readiness
 
 

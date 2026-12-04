@@ -1,6 +1,6 @@
 # 여행 놀이 어시스턴트 백엔드
 
-Python 3.12 이상과 FastAPI를 사용하는 서버 기반이다. 앱 생성·비동기 lifespan·설정·JSON 로그·버전별 라우터·의존성 주입·비동기 LLM 풀·SQLAlchemy 비동기 DB 기반과 Alembic 환경을 구현했다. 기존 `src/trip_app` 구조를 유지한다.
+Python 3.12 이상과 FastAPI를 사용하는 서버 기반이다. 앱 생성·비동기 lifespan·설정·structlog JSON 로그·버전별 라우터·의존성 주입·비동기 LLM 풀·SQLAlchemy 비동기 DB 기반과 Alembic 환경을 구현했다. 기존 `src/trip_app` 구조를 유지한다.
 
 ## 설치와 실행
 
@@ -185,7 +185,7 @@ docker stop trip-app-postgres-test
 | `GOOGLE_MAPS_API_KEY` | 미설정 | 서버의 Google Maps MCP 자격 증명 |
 | `RECOMMENDATION_TOOL_TIMEOUT_SECONDS` | `8` | 모델 도구 선택 단계와 각 조회 도구의 호출 제한. 0초 초과, 최대 30초 |
 
-모델 이름과 API 키를 설정하고 사용할 도구의 키를 환경에 주입한다. 도구 선택 기준은 [추천 프롬프트](src/trip_app/agents/prompts.py)에서 수정한다. 모델은 `bind_tools()`로 등록된 `search_maps`·`search_web` 중 필요한 도구를 선택한다. 모델에는 모임의 목적과 입력 제약을 전달하고, 좌표는 서버가 도구 실행 시 적용한다.
+모델 이름과 API 키를 설정하고 사용할 도구의 키를 환경에 주입한다. 도구 선택 기준은 [추천 프롬프트](src/trip_app/agents/prompts/information.yml)에서 수정한다. 모델은 `bind_tools()`로 등록된 `search_maps`·`search_web` 중 필요한 도구를 선택한다. 모델에는 모임의 목적과 입력 제약을 전달하고, 좌표는 서버가 도구 실행 시 적용한다.
 
 1. 현재 GPS가 유효한 모임 참여자가 `POST /api/v1/meetings/{meeting_id}/recommendations`에 새 UUID `Idempotency-Key`를 보낸다. 모임의 현재 목적·제약과 생성 시 고정한 기준 위치를 사용한다.
 2. `GET /api/v1/meetings/{meeting_id}/recommendations/{run_id}`로 저장된 결과를 조회한다. 같은 요청 키는 같은 실행을 반환한다. `insufficient_candidates`는 저장할 후보가 부족한 상태이며 `tool_failed`는 모델 미설정·실패, 도구 실패, 실행 만료 등에 사용한다. 모임 버전이나 요청자의 GPS 유효성이 바뀌면 완료 시 `stale`을 반환한다.
@@ -194,4 +194,4 @@ docker stop trip-app-postgres-test
 
 후보는 원문 링크가 있는 웹 검색 페이지다. 위치·영업·가격·제약 충족 여부는 선택 전에 원문에서 확인한다. Maps 미리보기는 첫 실행 응답에만 포함한다. 사용 화면이 생기면 미리보기 바로 뒤에 원본 링크와 Google Maps 출처를 표시한다. 검색에는 기준 좌표를 소수점 두 자리로 줄여 보내고, Maps에는 기준 좌표를 전달한다. 목적과 입력 제약은 각 도구의 질의에 사용한다. [Google Maps 이용 조건](https://cloud.google.com/maps-platform/terms/maps-service-terms)
 
-게임은 내부 라운드·후보·완료 결과 스냅샷까지 정의했다. 게임 제출·집계와 게임 결과 타임라인 기록은 후속 단계다. 현재 서버 통합 검증 절차는 [백엔드 검증 가이드](docs/guides/backend-validation.md)를 따른다.
+게임은 내부 라운드·후보·완료 결과 스냅샷과 `LuckGraph.run(candidate_ids)` 복불복 추첨을 제공한다. 게임 API·제출·집계와 결과 타임라인 기록은 후속 단계다. 현재 서버 통합 검증 절차는 [백엔드 검증 가이드](docs/guides/backend-validation.md)를 따른다.

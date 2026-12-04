@@ -1,14 +1,14 @@
 # logger: 구조화 로그
 
-`src/trip_app/core/logger.py`는 공통 로그 형식과 초기화를 관리한다. 표준 `logging`에 JSON formatter와 앱 전용 handler를 구현했다. lifespan에서 중복 없이 구성하고 HTTP 요청마다 서버 생성 UUID와 `ContextVar` 문맥을 사용한다. 기록 필드는 허용 목록으로 제한하며 원시 URL·query·인증 헤더·본문·예외 메시지를 제외한다. `--no-access-log` 실행으로 Uvicorn 기본 접근 로그도 끈다. 아래 추천·게임·외부 호출 지표는 해당 연동 시 추가할 설계다. [실행 안내](../../../README.md)를 참고한다.
+`src/trip_app/core/logger.py`는 공통 로그 형식과 초기화를 관리한다. `get_logger()`가 structlog 로거를 제공하며, `ProcessorFormatter`가 앱 전용 표준 logging 핸들러에서 구조화 로그와 기존 로그를 같은 JSON 형식으로 렌더링한다. lifespan에서 중복 없이 구성하고 HTTP 요청마다 서버 생성 UUID와 `ContextVar` 문맥을 사용한다. 기록 필드는 허용 목록으로 제한한다. 원시 URL·query·인증 헤더·본문·예외 메시지와 스택은 제외한다. `--no-access-log` 실행으로 Uvicorn 기본 접근 로그도 끈다. 그래프 노드는 공통 실행 계층에서 시작·종료·실패·취소 로그를 남긴다. 업무 실행 ID와 외부 호출 상세 지표는 이후 연동 시 검토한다. [실행 안내](../../../README.md)를 참고한다.
 
 ## 기록할 정보
 
-| 대상 | 필드 제안 |
+| 대상 | 필드 |
 | --- | --- |
 | 공통 | UTC 시각, 수준, 이벤트명, 서비스·환경, 오류 코드 |
 | HTTP | `request_id`, 메서드, 라우트 템플릿, 상태 코드, 처리 시간 |
-| 추천 실행 | `run_id`, `conversation_id`, 노드명, 시도 횟수, 실행 상태 |
+| 그래프 노드 | `graph`, `node`, `status`, `duration_ms`, 실패 시 예외 클래스 이름 |
 | LLM 풀 | 사용 중 슬롯·대기 수, 획득 대기 시간, 포화·시간 초과·종료 상태 |
 | 외부 호출 | 제공자, 모델, 처리 시간, 성공·오류 분류, 제공되는 경우 토큰 사용량 |
 | 게임 | 모임·라운드 식별자, 상태 버전, 집계 성공·중복·충돌 결과 |
