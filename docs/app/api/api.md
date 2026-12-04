@@ -3,12 +3,12 @@
 `api/`는 API 버전과 도메인 router 등록을 관리한다. 각 엔드포인트는 도메인의 `routers.py`에서 정의하고, 요청을 서비스에 전달해 응답으로 변환한다. 업무 규칙은 서비스에 둔다.
 
 - 상태: 사용자 요청에 따른 구조 기준 / 아래 코드 경로와 API 계약은 구현 초안
-- 현재 저장소에는 `src/trip_app/__init__.py` 기본 패키지만 있으며 FastAPI·라우터·서버 실행 명령은 아직 구현하지 않았다.
+- FastAPI·`/api/v1` 버전별 router와 `health` 도메인의 생존·준비 API를 구현했다. 기존 9개 업무 도메인의 `routers.py`는 빈 확장 지점이며 업무 endpoint는 미구현이다. [실행 명령](../../../README.md)을 참고한다.
 - [endpoint 설계](./endpoint.md)는 각 도메인의 API 목록과 통신 규칙을 모은 문서다.
 
 ## 코드 배치 기준
 
-문서는 `docs/app/api/`에 두고, 구현 코드는 기존 Python 패키지 아래에 배치하는 안이다. 다음은 생성할 코드의 예시이며 현재 파일 목록이 아니다.
+문서는 `docs/app/api/`에 두고, 구현은 기존 `src/trip_app` 아래에 배치했다. 다음은 전체 구조 기준이며 `auth.py` 등 후속 구현 파일도 포함한다. 요청 세션의 `db.py`는 구현했다. 실제 파일과 미구현 경계는 [백엔드 구조](../README.md)를 따른다.
 
 ```text
 src/trip_app/
@@ -67,7 +67,7 @@ endpoint 안에 게임 집계, SQL 직접 실행, LangGraph 노드 구성, LLM c
 
 초기 버전은 `/api/v1`을 제안한다. 앱이 의존하는 응답 필드의 의미·필수 입력·동작이 호환되지 않게 바뀌면 새 버전을 검토하고, 구버전 지원·종료 범위를 함께 기록한다. Python 패키지 버전과 HTTP API 버전은 별도로 관리한다.
 
-REST 계약은 Pydantic 스키마·FastAPI OpenAPI를 기준으로 유지한다. WebSocket 이벤트는 별도 스키마로 관리하며 [endpoint 문서](./endpoint.md)의 이벤트 규칙과 앱 타입을 함께 갱신한다. 현재는 서버가 없어 OpenAPI나 앱 타입을 생성하지 않았다.
+REST 계약은 Pydantic 스키마·FastAPI OpenAPI를 기준으로 유지한다. WebSocket 이벤트는 별도 스키마로 관리하며 [endpoint 문서](./endpoint.md)의 이벤트 규칙과 앱 타입을 함께 갱신한다. 현재 `/openapi.json`에 상태 확인 API의 OpenAPI를 제공한다. 업무 API·앱 타입·WebSocket 계약 생성은 아직 구현하지 않았다.
 
 ## 구현 시 확인할 항목
 

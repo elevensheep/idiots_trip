@@ -1,12 +1,12 @@
 # 기술 스택
 
 - 작성일·공식 문서 확인일: 2026-12-04
-- 상태: FastAPI·Python, Supabase PostgreSQL, LangGraph 직접 제어, 도메인 구조와 비동기 LLM 풀 확정 / 나머지 MVP 권장안 / Python 기본 패키지 생성·서비스 구현 전
+- 상태: FastAPI·Python, Supabase PostgreSQL, LangGraph 직접 제어, 도메인 구조와 비동기 LLM 풀 확정 / 나머지 MVP 권장안 / FastAPI 기반·LLM 풀·업무 DB·Alembic 환경 구현 / 업무 기능·외부 연결 구현 전
 - 적용 기준: [MVP 요구사항 F01~F20](./mvp.md)
 
-**React Native·Expo 앱 + FastAPI·Python 백엔드 + Supabase PostgreSQL·SQLAlchemy + WebSocket + LangGraph Python 에이전트**를 MVP 구성으로 정리한다. FastAPI·Supabase DB·LangGraph 직접 제어는 사용자 요청에 따른 확정 선택이며, ORM·앱 프레임워크 등 나머지는 MVP 권장안이다. 권장 구성에서 앱은 TypeScript, 백엔드와 에이전트는 Python으로 작성하고 OpenAPI·JSON Schema로 계약을 연결한다.
+**React Native·Expo 앱 + FastAPI·Python 백엔드 + Supabase PostgreSQL·SQLAlchemy + WebSocket + LangGraph Python 에이전트**를 MVP 구성으로 정리한다. FastAPI·Supabase DB·LangGraph 직접 제어는 사용자 요청에 따른 확정 선택이며, SQLAlchemy·asyncpg·Alembic은 업무 DB 기반에 적용했으며 앱 프레임워크 등 나머지는 MVP 권장안이다. 권장 구성에서 앱은 TypeScript, 백엔드와 에이전트는 Python으로 작성하고 OpenAPI·JSON Schema로 계약을 연결한다.
 
-각자 기기 참여, 앱과 FastAPI 백엔드 통신, GPS 필수, LangGraph로 상태·노드·분기를 직접 제어하며 Google Maps MCP·인터넷 검색 tool을 사용하는 방식은 확정 요구사항이다. 백엔드는 `api`에서 버전·도메인 router 등록을 관리하고 엔드포인트는 각 도메인의 `routers.py`에 둔다. LLM 클라이언트는 FastAPI 앱 수명에 맞춘 풀로 관리하고 외부 I/O는 비동기로 처리한다. 그 외의 구체적인 라이브러리·서비스 선택은 권장안이며 실제 구현은 아직 진행하지 않았다.
+각자 기기 참여, 앱과 FastAPI 백엔드 통신, GPS 필수, LangGraph로 상태·노드·분기를 직접 제어하며 Google Maps MCP·인터넷 검색 tool을 사용하는 방식은 확정 요구사항이다. 백엔드는 `api`에서 버전·도메인 router 등록을 관리하고 엔드포인트는 각 도메인의 `routers.py`에 둔다. LLM 클라이언트는 FastAPI 앱 수명에 맞춘 풀로 관리하고 외부 I/O는 비동기로 처리한다. FastAPI·Uvicorn·Pydantic Settings·표준 JSON logging·공급자 중립 비동기 LLM 풀·SQLAlchemy asyncio·asyncpg·Alembic 환경을 구현했고, pytest·HTTPX 2·Ruff로 검증한다. 나머지 업무 기능과 외부 연동은 미구현이다. [실행·검증 안내](../../README.md)를 따른다.
 
 ## 구성표
 
@@ -20,11 +20,11 @@
 | 백엔드 | [FastAPI](https://fastapi.tiangolo.com/features/) + Python | 확정 선택. 모임·권한·GPS·게임·추천을 라우터와 서비스로 나누고 Pydantic으로 입력·출력 검증 |
 | 서버 실행 | Uvicorn | FastAPI ASGI 앱의 HTTP·WebSocket 요청 처리. [FastAPI 서버 실행 안내](https://fastapi.tiangolo.com/deployment/manually/) |
 | 앱·서버 통신 | HTTPS REST + [WebSocket](https://fastapi.tiangolo.com/advanced/websockets/) | REST로 상태 조회·명령을 처리하고 WebSocket으로 모임 상태 변경·추천 진행·결과를 전달 |
-| 데이터베이스·ORM | [Supabase PostgreSQL](https://supabase.com/docs/guides/database/connecting-to-postgres) + [SQLAlchemy asyncio](https://docs.sqlalchemy.org/en/21/orm/extensions/asyncio.html) + asyncpg | DB 제공자 확정, ORM·드라이버 권장. 무료 플랜 공유 풀러의 session 모드와 앱 풀 비활성 초기안. DB 제약·트랜잭션으로 중복 처리 |
+| 데이터베이스·ORM | [Supabase PostgreSQL](https://supabase.com/docs/guides/database/connecting-to-postgres) + [SQLAlchemy asyncio](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html) + asyncpg | DB 제공자 확정, ORM·드라이버 기반 구현. 무료 플랜 공유 풀러의 session 모드와 앱 풀 비활성 초기안. DB 제약·트랜잭션으로 중복 처리 |
 | 사진 파일 저장 | 비공개 S3 또는 S3 API 호환 객체 스토리지 | 파일·썸네일을 보관하고 서버 권한 확인 후 한시적 접근 제공. [S3 서명 URL](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) 사용을 권장하며 실제 제공자·지원 기능은 미정 |
 | DB 마이그레이션 | [Alembic](https://alembic.sqlalchemy.org/en/latest/tutorial.html) | SQLAlchemy 모델과 함께 DB 스키마 변경 이력 관리 |
 | 에이전트 실행 | [LangGraph Python](https://docs.langchain.com/oss/python/langgraph/graph-api) | 확정 선택. `StateGraph`의 상태·노드·엣지·조건 분기를 직접 정의하고 모델 호출·도구 실행·재시도를 단계별 제어 |
-| LLM 클라이언트 관리 | 비동기 SDK 어댑터 + 앱 단위 풀 | 확정 방향. lifespan 생성·종료와 의존성 주입으로 재사용하며 동시 호출·대기·시간 초과를 제한. 제공자·모델·풀 구현은 미정 |
+| LLM 클라이언트 관리 | 비동기 SDK 어댑터 + 앱 단위 풀 | 확정 방향. lifespan 생성·종료와 의존성 주입으로 재사용하며 동시 호출·대기·시간 초과를 제한. 풀은 구현, 제공자·SDK·모델은 미정·미연결 |
 | 실행 상태 저장 | [langgraph-checkpoint-postgres](https://docs.langchain.com/oss/python/langgraph/add-memory) + psycopg | Supabase PostgreSQL의 별도 체크포인트 스키마. 초기 실행별 비동기 연결, 필요 시 별도 풀 선택. 업무 세션과 구분 |
 | MCP 클라이언트 | [FastMCP Client](https://gofastmcp.com/docs/clients/client) | 지도 조회 노드에서 MCP 도구를 직접 호출하는 권장안. 도구 입력·결과·연결 수명을 코드로 관리 |
 | Google Maps MCP | [Maps Experience agent tools](https://developers.google.com/maps/ai/maps-experience-agent-tools) | Google 공식 MCP 서비스를 우선 검증해 장소·위치·경로 정보를 확보 |
@@ -54,7 +54,7 @@ flowchart LR
 
 초기에는 하나의 FastAPI 서비스 안에 모임·게임·추천 모듈을 둔다. 게임 집계는 서버의 Python 계산 로직이 담당하고, 에이전트는 정보 수집·후보 구성·설명을 담당한다. 모임과 게임의 복구 기준은 PostgreSQL에 저장한 상태다.
 
-DB·도구 호출은 비동기 처리를 기본으로 구성하고, 요청·작업마다 DB 세션을 분리한다. 동시 작업 사이에서 같은 SQLAlchemy `AsyncSession`을 공유하지 않는다. [SQLAlchemy 비동기 세션](https://docs.sqlalchemy.org/en/21/orm/extensions/asyncio.html)
+DB·도구 호출은 비동기 처리를 기본으로 구성하고, 요청·작업마다 DB 세션을 분리한다. 동시 작업 사이에서 같은 SQLAlchemy `AsyncSession`을 공유하지 않는다. [SQLAlchemy 비동기 세션](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html)
 
 DB는 Supabase가 관리하는 PostgreSQL을 사용하며, 앱은 기존대로 FastAPI를 통해 접근한다. 무료 플랜에서도 공유 풀러의 session 모드를 사용할 수 있다. 초기에는 `DB_CONNECTION_MODE=session`, `DB_POOL_MODE=null`을 기준으로 하고 필요 시 앱 연결 재사용을 설정으로 켠다. 요청별 ORM 세션·서버 측 풀러·앱 연결 풀은 서로 다른 개념이다. 연결 한도·실제 수치·리전은 프로젝트 확인 후 정한다. [DB 연결 설계](../app/core/database.md)
 
@@ -117,7 +117,7 @@ MVP의 모임 참여는 백엔드가 발급하는 게스트 세션을 권장한�
 
 ## 백엔드 구조 기준
 
-현재 Python 기본 프로젝트는 루트 `pyproject.toml`과 `src/trip_app/__init__.py`에 있다. Python 요구 조건은 `>=3.12`, 선언된 런타임 의존성은 `dependencies = []`이며 FastAPI·LangGraph·DB와 테스트 도구는 아직 프로젝트 의존성으로 추가하지 않았다. 사용자가 구성한 `docs/app`의 폴더를 기준으로 다음과 같이 구현한다. 아래는 구현 기준이며 실제 파일 생성·이동이 완료된 상태는 아니다.
+Python 요구 조건은 `>=3.12`이며 기존 `src/trip_app` 안에 서버 기반을 구현했다. 런타임은 FastAPI·Uvicorn·Pydantic Settings·SQLAlchemy asyncio·asyncpg·Alembic, 개발 의존성은 pytest·pytest-asyncio·HTTPX 2·Ruff다. 범위는 `pyproject.toml`, 검증한 정확한 버전은 `uv.lock`에 기록한다. SQLAlchemy·asyncpg·Alembic은 의존성과 기반을 구현했고 실제 로컬 PostgreSQL로 검증했다. 실제 Supabase 연결·LangGraph·업무 테이블은 아직 없다. 아래는 전체 구조 기준으로 미래의 업무 파일도 포함한다.
 
 ```text
 src/trip_app/
@@ -140,11 +140,11 @@ docs/app/             # 위 폴더와 도메인의 설계 문서
 
 각 폴더의 책임·의존 관계는 [백엔드 구조](../app/README.md)를 기준으로 삼는다. 도메인의 `routers.py`를 API 버전 router에서 등록한다. LangGraph 상태·노드·분기·실행·문맥 구성은 `agents`, 업무 히스토리는 `histories`, 여행 기록은 `trips`·`timeline`·`photos`로 구분한다. 게임 결과·최종 선택의 원본은 `games`·`decisions`가 소유하며 타임라인에는 연결된 사건을 저장한다. 그래프와 공통 LLM 풀의 책임을 구분한다.
 
-모바일 앱·계약 생성물·마이그레이션의 실제 경로는 도입 시 정한다. 이전 `apps/api/app` 분리 제안보다 현재 `src/trip_app` 구조와 사용자 지정 도메인 구성을 우선하며, 이 문서 변경으로 기존 코드를 이동하지 않는다.
+Alembic 환경은 루트 `alembic.ini`·`migrations/`이며 아직 revision은 없다. 모바일 앱·계약 생성물 경로는 도입 시 정한다. 이전 `apps/api/app` 분리 제안보다 현재 `src/trip_app` 구조와 사용자 지정 도메인 구성을 우선하며, 이 문서 변경으로 기존 코드를 이동하지 않는다.
 
 ## 초기 운영과 도입 순서
 
-- 개발은 운영과 분리한 Supabase 개발 프로젝트에 설정으로 연결하는 안을 기준으로 한다. 로컬 Supabase 환경은 필요 시 별도 도입하며, 단독 PostgreSQL Compose 구성을 필수로 전제하지 않는다. 실제 개발 DB·모바일 앱·서버 실행 설정은 아직 없다.
+- 개발은 운영과 분리한 Supabase 개발 프로젝트에 설정으로 연결하는 안을 기준으로 한다. 로컬 Supabase 환경은 필요 시 별도 도입하며, 단독 PostgreSQL Compose 구성을 필수로 전제하지 않는다. 서버 실행 설정은 [루트 README](../../README.md)에 있으며 실제 개발 DB 연결·모바일 앱은 아직 없다.
 - 초기 배포는 장기 연결을 지원하는 환경에서 FastAPI·Uvicorn 단일 프로세스(1 worker)와 Supabase PostgreSQL을 사용한다. Supabase 무료 플랜의 실제 연결 한도·휴면·백업 정책과 응답 지연을 확인해 운영 범위를 정하고 호스팅·리전·비밀 관리 방식은 별도로 결정한다.
 - 여러 worker·인스턴스로 확장하기 전에는 프로세스 간 모임 이벤트 전달 구조를 설계한다. Redis 등 공유 전달 계층과 별도 추천 작업 큐는 실행·복구 요구를 측정해 도입 범위를 정한다.
 - CI는 앱의 TypeScript 검사·린트·빌드와 백엔드의 Python 검사·pytest·DB 마이그레이션 검증, 계약 생성 검사를 구성한다. GPS·앱 권한·통신 복구는 실제 기기 검증을 병행한다.
@@ -163,4 +163,4 @@ docs/app/             # 위 폴더와 도메인의 설계 문서
 | 사진 스토리지·처리 | 비공개 객체 스토리지 권장, 제공자 미정 | 업로드·열람·저장 비용, 형식·품질·한도·썸네일·삭제 정책 |
 | 여행 후 인증·기록 복구 | 출시 전 필수 결정 | 게스트 세션 만료·기기 변경 후 타임라인·사진에 다시 접근할 수 있는 수단 |
 | 히스토리·문맥 정책 | 기능은 필수, 세부 기준 미정 | 최근 메시지·요약 범위, 입력 길이, 로그·체크포인트 보관·삭제와 문맥 갱신 |
-| 서비스 의존성 버전·실행 명령 | 미정 | 현재 기본 패키지에 의존성을 도입할 때 호환 조합을 잠금 파일과 실행 안내에 기록 |
+| 서비스 의존성 버전·실행 명령 | 기반 적용 완료 | `pyproject.toml`·`uv.lock`·[실행 안내](../../README.md), 외부 SDK·DB 의존성은 후속 검증 |

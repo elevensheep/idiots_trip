@@ -2,7 +2,7 @@
 
 `users/`는 사용자 식별, 세션과 본인 정보에 관한 도메인이다. 각 참여자가 자기 기기에서 접속하므로 닉네임이나 앱이 보낸 사용자 ID만으로 사용자를 신뢰하지 않고, 서버가 검증한 세션으로 행위자를 식별한다.
 
-이 문서는 구현 기준이다. 현재 실행 코드는 `src/trip_app`의 기본 패키지이고 FastAPI·인증·DB 기능은 아직 구현하지 않았다. 아래 파일 구성과 데이터 항목은 적용할 설계안이다. 익명 세션으로 시작할지 계정 로그인을 도입할지는 미정이다.
+이 문서는 구현 기준이다. FastAPI 공통 기반과 빈 사용자 router는 구현했으며 사용자 업무·인증·DB 기능은 아직 구현하지 않았다. 아래 파일 구성과 데이터 항목은 적용할 설계안이다. 익명 세션으로 시작할지 계정 로그인을 도입할지는 미정이다.
 
 ## 책임과 경계
 
@@ -55,4 +55,4 @@ users/
 
 기획 기준은 [MVP의 참여자·통신 요구사항](../../planning/mvp.md), [재접속 흐름](../../product/user-flows.md), [여행 후 기록 접근](../../product/timeline.md)을 따른다.
 
-비동기 구현의 근거는 [FastAPI 비동기 처리](https://fastapi.tiangolo.com/async/)와 [SQLAlchemy의 동시 task별 세션 원칙](https://docs.sqlalchemy.org/en/21/orm/extensions/asyncio.html#using-asyncsession-with-concurrent-tasks)을 참고한다.
+비동기 구현의 근거는 [FastAPI 비동기 처리](https://fastapi.tiangolo.com/async/)와 [SQLAlchemy의 동시 task별 세션 원칙](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html#using-asyncsession-with-concurrent-tasks)을 참고한다.

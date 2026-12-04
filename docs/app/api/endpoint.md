@@ -1,8 +1,14 @@
 # Endpoint 설계
 
-이 문서는 앱과 FastAPI 백엔드 사이의 핵심 REST·WebSocket 계약 초안이며, 모든 MVP 동작의 API 목록이 확정된 명세는 아니다. **아래 endpoint는 아직 구현되지 않았다.** 경로·상태 이름·필드와 세부 권한은 구현할 때 스키마로 확정하고 문서와 함께 갱신한다. 표에 없는 요구사항도 MVP 범위에서 제외된 것으로 해석하지 않는다.
+이 문서는 앱과 FastAPI 백엔드 사이의 핵심 REST·WebSocket 계약 초안이며, 모든 MVP 동작의 API 목록이 확정된 명세는 아니다. **아래 업무 endpoint는 아직 구현되지 않았다.** 구현된 운영용 API는 `GET /api/v1/health/live`와 `GET /api/v1/health/ready` 두 개이며 [실행 안내](../../../README.md)에서 준비 상태의 의미를 구분한다. 경로·상태 이름·필드와 세부 권한은 구현할 때 스키마로 확정하고 문서와 함께 갱신한다. 표에 없는 요구사항도 MVP 범위에서 제외된 것으로 해석하지 않는다.
 
 라우팅과 책임 분리는 [API 구조](./api.md)를 따른다. 공통 prefix는 `/api/v1`을 제안하며 아래 표에서는 생략한다. 로그인·게스트 세션·토큰·기록 복구 방식은 미정이므로 인증 발급 endpoint는 별도 설계 전까지 확정하지 않는다.
+
+## 구현된 상태 확인 계약
+
+`GET /api/v1/health/live`는 `{"status":"ok"}`를 반환한다. `GET /api/v1/health/ready`의 기본 모드 성공 응답은 `{"status":"ready","llm":"unconfigured","database":"unconfigured"}`다. LLM은 factory 주입 시 configured, 미주입 시 unconfigured이며, database의 connected는 이번 SELECT 연결 확인 성공이다. DB 없는 명시적 기반 모드는 unconfigured로 유지한다. 활성 DB의 시작 연결 실패는 앱 시작 실패다.
+
+오류는 `{"error":{"code":"...","message":"...","request_id":"..."}}` 형식을 사용한다. DB 미설정·종료·연결 실패는 503의 `database_not_configured`·`database_closed`·`database_unavailable`, 연결 사용권/queue 대기는 504의 `database_acquire_timeout`, 명령·SQL·잠금 timeout은 504의 `database_command_timeout`으로 반환한다. readiness에서 DB 장애도 같은 계약을 따른다. DB DSN·SQL·바인딩·드라이버 오류 원문은 노출하지 않는다.
 
 ## 요청과 응답의 공통 기준
 
