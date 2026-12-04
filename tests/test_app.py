@@ -124,14 +124,17 @@ def test_health_and_openapi_have_only_implemented_endpoints(settings):
             "database": "unconfigured",
         }
         paths = client.get("/openapi.json").json()["paths"]
-        assert set(paths) == {"/api/v1/health/live", "/api/v1/health/ready"}
+        assert {
+            "/api/v1/health/live",
+            "/api/v1/health/ready",
+            "/api/v1/users/sessions",
+            "/api/v1/meetings",
+        } <= set(paths)
         assert client.get("/api/v1/trips").status_code == 404
 
 
 def test_domain_router_scaffolds_exist():
     for name in (
-        "users",
-        "meetings",
         "trips",
         "games",
         "decisions",

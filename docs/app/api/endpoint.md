@@ -1,8 +1,8 @@
 # Endpoint 설계
 
-이 문서는 앱과 FastAPI 백엔드 사이의 핵심 REST·WebSocket 계약 초안이며, 모든 MVP 동작의 API 목록이 확정된 명세는 아니다. **아래 업무 endpoint는 아직 구현되지 않았다.** 구현된 운영용 API는 `GET /api/v1/health/live`와 `GET /api/v1/health/ready` 두 개이며 [실행 안내](../../../README.md)에서 준비 상태의 의미를 구분한다. 경로·상태 이름·필드와 세부 권한은 구현할 때 스키마로 확정하고 문서와 함께 갱신한다. 표에 없는 요구사항도 MVP 범위에서 제외된 것으로 해석하지 않는다.
+이 문서는 앱과 FastAPI 백엔드 사이의 핵심 REST·WebSocket 계약 초안이며, 모든 MVP 동작의 API 목록이 확정된 명세는 아니다. **게스트 인증과 모임·참여 API는 구현했고 나머지 업무 endpoint는 설계안이다.** 상태 확인은 `GET /api/v1/health/live`와 `GET /api/v1/health/ready`이며 [실행 안내](../../../README.md)에서 준비 상태의 의미를 구분한다. 경로·상태 이름·필드와 세부 권한은 구현할 때 스키마로 확정하고 문서와 함께 갱신한다. 표에 없는 요구사항도 MVP 범위에서 제외된 것으로 해석하지 않는다.
 
-라우팅과 책임 분리는 [API 구조](./api.md)를 따른다. 공통 prefix는 `/api/v1`을 제안하며 아래 표에서는 생략한다. 로그인·게스트 세션·토큰·기록 복구 방식은 미정이므로 인증 발급 endpoint는 별도 설계 전까지 확정하지 않는다.
+라우팅과 책임 분리는 [API 구조](./api.md)를 따른다. 공통 prefix는 `/api/v1`을 제안하며 아래 표에서는 생략한다. 서버 발급 게스트 Bearer 세션을 사용한다. 계정 로그인·계정 연결·세션 상실 후 복구는 아직 구현하지 않았다.
 
 ## 구현된 상태 확인 계약
 
@@ -23,6 +23,29 @@
 
 상태 코드는 생성 `201`, 조회·갱신 `200`, 본문 없는 삭제 `204`, 장기 실행 접수 `202`를 기본안으로 둔다. 인증 실패 `401`, 권한 부족 `403`, 대상 없음 `404`, 상태·버전 충돌 `409`, 입력 오류 `422`, 처리 한도 초과 `429`, 일시적인 의존 서비스 장애 `503` 등을 계약에 맞게 구분한다.
 
+## 구현된 게스트·모임 계약
+
+| 메서드 | `/api/v1` 아래 경로 | 계약 |
+| --- | --- | --- |
+| POST | `/users/sessions` | `{display_name}`으로 게스트와 세션 발급, 201의 access_token·token_type·expires_at·user 반환 |
+| GET | `/users/me` | Bearer 세션의 본인 id·display_name 조회 |
+| DELETE | `/users/sessions/current` | 현재 세션 폐기, 204. 이미 폐기한 토큰의 자기 폐기도 204 |
+| POST | `/meetings` | UUID `Idempotency-Key`와 목적·GPS로 모임·생성자 참여·여행 원자 생성, 201 |
+| POST | `/meetings/join` | `{invite_token,location}`으로 참여·재참여, 200 |
+| GET | `/meetings/{meeting_id}` | 활성 참여자만 모임 최신 상태 조회 |
+| POST / DELETE | `/meetings/{meeting_id}/invites` | 생성자만 초대 발급(201)·전체 폐기(204), 재발급은 이전 초대 폐기 |
+| PATCH | `/meetings/{meeting_id}/context` | 생성자만 목적·조건 변경. expected_version 필수, 충돌 409 |
+| PUT | `/meetings/{meeting_id}/members/me/location` | 본인 GPS 갱신, 200 |
+| DELETE | `/meetings/{meeting_id}/members/me` | 참여자 탈퇴, 204. 생성자 탈퇴는 409 |
+
+목적은 `restaurant/cafe/activity/sightseeing/any/custom`이며 기본은 `any`다. `constraints`는 선택 문자열(최대 500자), `custom_purpose`는 직접 입력 목적이다. `location`은 `latitude/longitude/accuracy_meters/measured_at`를 받으며 measured_at에 시간대가 필요하다. GPS는 측정 후 60초 이내·정확도 50m 이하·미래 오차 10초 이내를 개발 기본값으로 검증한다. 생성 시 기준 좌표를 고정하고 이후 본인 GPS 갱신으로 바꾸지 않는다.
+
+생성 키는 사용자별로 유일하며 동일 입력 재시도는 기존 모임을 반환하고 다른 입력이면 409다. 초대 비밀값은 별도 발급 API에서 한 번 반환하므로 모임 생성 재시도 응답에 저장하지 않는다. 토큰·초대는 충분한 난수로 생성해 DB에는 해시를 저장한다. 세션은 기본 30일, 초대는 24시간이며 환경 설정으로 조정한다.
+
+모임 응답은 id·trip_id·owner_id·purpose·constraints·custom_purpose·version·base_location·members·my_location을 포함한다. members에는 user_id·display_name·active·gps_ready만 제공하며 타인의 정밀 GPS는 공개하지 않는다. GPS 유효성은 조회 시에도 계산한다. 인증 실패 401, 권한 실패 403, 유효하지 않은 초대 404, 상태·키 충돌 409, 입력·위치 검증 실패 422를 기존 오류 envelope로 반환한다.
+
+아래 표는 구현된 경로 외에 후속 API도 포함한다. PATCH /users/me, 여행 열람·기록·게임·대화·사진·WebSocket은 미구현이다.
+
 ## 사용자·모임·위치
 
 | 메서드 | 경로 | 역할 |
@@ -30,13 +53,13 @@
 | `GET` | `/users/me` | 현재 인증된 사용자·참여 주체 정보 조회 |
 | `PATCH` | `/users/me` | 표시 이름 등 허용된 본인 정보 수정 |
 | `POST` | `/meetings` | 유효 GPS를 확인해 사전 일정 없이 모임 생성, 빈 여행 타임라인 연결 |
-| `POST` | `/meetings/join` | 유효 GPS·초대 수단을 검증해 참여. 초대 링크·코드 형식은 별도 확정 |
+| `POST` | `/meetings/join` | 유효 GPS·초대 수단을 검증해 참여. 서버 발급 초대 토큰 검증 |
 | `GET` | `/meetings/{meeting_id}` | 모임·참여자·현재 목적·게임·결정의 최신 상태 조회 |
 | `DELETE` | `/meetings/{meeting_id}/members/me` | 본인 모임 탈퇴. 탈퇴 이후 기록 접근은 권한 정책에 따름 |
 | `PATCH` | `/meetings/{meeting_id}/context` | 현재 찾을 목적·명시적 조건 변경 및 조건 버전 갱신 |
 | `PUT` | `/meetings/{meeting_id}/members/me/location` | 본인 기기의 GPS 갱신 및 유효성 상태 반영 |
 
-모임 생성·접속은 앱의 GPS 확인 이후 진행한다. 초기 GPS는 생성·참여 요청에서 전달하거나 서버가 검증한 위치 참조를 사용하는 계약으로 구체화하고, 모임 생성 이후 갱신은 위 위치 endpoint를 사용한다. 추천·게임 등 위치 기반 진행 시에도 참여자의 유효 GPS를 다시 확인한다. 목적 변경 권한과 모임 기준 위치 선택 방식은 초기 기획과 구분해 구현 전에 확정한다. 전체 참여자의 정밀 좌표를 조회 응답에 기본 노출하지 않는다.
+모임 생성·접속은 앱의 GPS 확인 이후 진행한다. 초기 GPS는 생성·참여 요청의 location에서 전달하고, 모임 생성 이후 갱신은 위 위치 endpoint를 사용한다. 추천·게임 등 위치 기반 진행 시에도 참여자의 유효 GPS를 다시 확인한다. 목적 변경은 생성자만 허용하고 생성 당시 위치를 기준 좌표로 유지한다. 전체 참여자의 정밀 좌표를 조회 응답에 기본 노출하지 않는다.
 
 ## 대화·에이전트 실행·추천
 
@@ -133,3 +156,5 @@ API 버전은 `api`에서 도메인 `routers.py`를 등록해 구성한다. 게�
 - 각 도메인의 실제 Pydantic·ORM 모델과 마이그레이션, 공통 트랜잭션·도메인 사이 호출 인터페이스
 
 모든 endpoint를 구현한 것으로 표시하지 않고, 실제 구현이 추가될 때 OpenAPI·테스트·이 문서의 상태를 함께 갱신한다.
+
+목적·조건 PATCH는 생략한 필드를 유지하고 constraints/custom_purpose의 명시적 null은 값을 지운다. purpose=null은 거절하며 기존 값과 합친 최종 목적을 검증한다. expected_version만 보낸 빈 변경은 버전을 증가시키지 않는다. 직접 입력 목적에는 1~100자의 custom_purpose가 필요하다.

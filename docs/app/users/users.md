@@ -2,7 +2,7 @@
 
 `users/`는 사용자 식별, 세션과 본인 정보에 관한 도메인이다. 각 참여자가 자기 기기에서 접속하므로 닉네임이나 앱이 보낸 사용자 ID만으로 사용자를 신뢰하지 않고, 서버가 검증한 세션으로 행위자를 식별한다.
 
-이 문서는 구현 기준이다. FastAPI 공통 기반과 빈 사용자 router는 구현했으며 사용자 업무·인증·DB 기능은 아직 구현하지 않았다. 아래 파일 구성과 데이터 항목은 적용할 설계안이다. 익명 세션으로 시작할지 계정 로그인을 도입할지는 미정이다.
+이 문서는 구현 기준이다. FastAPI 사용자 router와 서비스를 통해 게스트 사용자·세션의 발급·검증·만료·폐기와 본인 조회를 구현했다. 아래 파일 구성과 데이터 항목은 적용할 설계안이다. 이번 버전은 서버 발급 게스트 세션을 사용하며 계정 로그인·연결·복구는 후속 범위다.
 
 ## 책임과 경계
 
@@ -56,3 +56,9 @@ users/
 기획 기준은 [MVP의 참여자·통신 요구사항](../../planning/mvp.md), [재접속 흐름](../../product/user-flows.md), [여행 후 기록 접근](../../product/timeline.md)을 따른다.
 
 비동기 구현의 근거는 [FastAPI 비동기 처리](https://fastapi.tiangolo.com/async/)와 [SQLAlchemy의 동시 task별 세션 원칙](https://docs.sqlalchemy.org/en/20/orm/extensions/asyncio.html#using-asyncsession-with-concurrent-tasks)을 참고한다.
+
+## 적용한 게스트 인증
+
+`POST /api/v1/users/sessions`는 표시 이름으로 사용자를 생성하고 난수 Bearer 토큰을 한 번 반환한다. DB에는 SHA-256 해시만 저장한다. 사용자와 세션을 분리하며 기본 세션 수명은 30일(`GUEST_SESSION_TTL_SECONDS`)이다. `GET /users/me`는 유효한 본인을 조회하고 `DELETE /users/sessions/current`는 세션을 폐기한다. 폐기된 토큰의 자기 폐기 재시도는 204지만 그 토큰으로 본인·모임 조회는 401이다. 만료된 토큰은 401이다.
+
+인증 의존성은 짧은 별도 DB 세션을 닫고 불변 Principal만 반환한다. 모임 서비스는 자신의 업무 세션에서 commit·rollback을 제어한다. 토큰·사용자 입력의 비밀값을 로그에 남기지 않으며 모임·여행 데이터는 세션 만료·폐기 시 삭제하지 않는다. 모바일의 영구 보관, 토큰 상실·기기 변경 후 복구와 계정 연결은 미구현이므로 여행 후 재접근을 완성한 것으로 표시하지 않는다.

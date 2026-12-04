@@ -19,7 +19,7 @@ def test_base_has_schema_and_stable_constraint_names():
     metadata = MetaData(schema=APP_SCHEMA_TOKEN, naming_convention=NAMING_CONVENTION)
     table = Table("sample", metadata, Column("id", Integer, primary_key=True))
     assert table.primary_key.name == "pk_sample"
-    assert not Base.metadata.tables  # 업무 테이블을 임의로 추가하지 않는다.
+    assert {table.schema for table in Base.metadata.tables.values()} == {APP_SCHEMA_TOKEN}
 
 
 def test_target_metadata_translates_schema_and_foreign_keys(monkeypatch):
@@ -67,7 +67,7 @@ def test_alembic_history_does_not_need_database_configuration():
     output = StringIO()
     config = Config(str(ROOT / "alembic.ini"), stdout=output)
     command.history(config)
-    assert output.getvalue() == ""
+    assert "(head)" in output.getvalue()
 
 
 def test_offline_upgrade_uses_business_schema_without_connection(monkeypatch):

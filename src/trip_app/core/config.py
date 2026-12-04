@@ -87,6 +87,12 @@ class Settings(BaseSettings):
     llm_call_timeout_seconds: PositiveSeconds = 30.0
     shutdown_grace_seconds: PositiveSeconds = 5.0
 
+    guest_session_ttl_seconds: PositiveCount = 2592000
+    invite_ttl_seconds: PositiveCount = 86400
+    gps_max_age_seconds: PositiveSeconds = 60
+    gps_max_accuracy_meters: PositiveSeconds = 50
+    gps_max_future_seconds: PositiveSeconds = 10
+
     # URL을 주는 것만으로 외부 연결이 켜지지 않는다. 로컬 기반 모드는 명시적으로 유지한다.
     db_enabled: bool = False
     database_url: SecretStr | None = Field(default=None, repr=False)

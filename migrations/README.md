@@ -1,8 +1,8 @@
 # 업무 DB 마이그레이션
 
-현재 revision과 업무 테이블은 없다. 앱 시작 시 이 환경을 실행하지 않는다.
+`0001_participation`은 사용자·세션·모임·참여·초대·최소 여행 테이블을 만든다. 앱 시작 시 이 환경을 실행하지 않는다.
 `MIGRATION_DATABASE_URL`은 필수이며 업무 URL로 자동 대체하지 않는다. 같은
-`DB_SCHEMA`를 metadata와 Alembic version table에 적용한다. 배포 관리자가
+`DB_SCHEMA`를 metadata와 Alembic version table·초기 revision에 적용한다. 배포 관리자가
 해당 스키마와 최소 권한을 먼저 준비해야 하며 이 환경은 스키마를 자동 생성하지 않는다.
 Supabase 관리 스키마는 설정에서 거절하고 자동 생성은 등록된 업무 테이블만 비교한다.
 
@@ -23,3 +23,5 @@ uv run --locked alembic upgrade head
 
 실제 연결값·비밀번호는 저장하거나 출력하지 않는다. 전체 실행 안내와 DB 통합 테스트
 절차는 [루트 README](../README.md)를 따른다.
+
+초기 revision은 설정된 업무 스키마를 동적으로 참조한다. DDL 연결의 search_path는 pg_catalog로 두고 업무 스키마를 명시하여 Alembic이 기본 스키마 생략 규칙 때문에 업무 테이블을 중복 생성 대상으로 판단하지 않도록 한다. 로컬 전용 PostgreSQL에서 upgrade → check → downgrade base → upgrade를 검증하며 원격 DDL은 자동 실행하지 않는다.

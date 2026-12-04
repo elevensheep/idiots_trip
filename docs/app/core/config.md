@@ -69,3 +69,7 @@ DB 스키마는 마이그레이션에서 준비하고 런타임 계정에는 필
 DB는 session/direct URL·드라이버·TLS·스키마 정합성, 앱 풀 on/off와 연결 상한, 사용하지 않는 풀 옵션 처리, 마이그레이션·체크포인트 분리, 설정 오류 시 시작 실패를 검증한다. 조정값의 구체적인 숫자와 비밀은 운영 환경을 확인한 뒤 주입하며 문서에 실제 값을 넣지 않는다.
 
 현재 URL은 SecretStr로 보관하고 PostgreSQL URL만 asyncpg용으로 정규화한다. TLS query 등 모든 URL query를 거절한다. 관리·public 스키마와 transaction 모드·6543 포트를 거절하며 알려진 Supabase endpoint의 모드·계정·포트를 교차 검증한다. 일반 호스트의 서버 모드는 운영자가 확인한다. 운영의 업무·DDL 연결은 verify-full만 허용한다. queue의 크기+overflow는 활성 상한 이하이며 null에서는 재사용 옵션을 엔진에 전달하지 않는다. 실제 Supabase 자격 증명·프로젝트 한도는 아직 제공되지 않았다.
+
+## 게스트·모임 설정
+
+`GUEST_SESSION_TTL_SECONDS=2592000`, `INVITE_TTL_SECONDS=86400`은 각각 게스트 세션·초대의 수명이다. `GPS_MAX_AGE_SECONDS=60`, `GPS_MAX_ACCURACY_METERS=50`, `GPS_MAX_FUTURE_SECONDS=10`으로 위치의 최신성·정확도·미래 오차를 검증한다. 전부 유한 양수로 검증하며 수치는 운영·현장 검증 전 개발 기본값이다. 토큰과 초대 원문을 설정 덤프·로그에 기록하지 않는다. 계정 복구와 소유권 이전·모임 종료는 별도 구현 대상이다.

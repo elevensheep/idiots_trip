@@ -6,7 +6,7 @@
 
 **React Native·Expo 앱 + FastAPI·Python 백엔드 + Supabase PostgreSQL·SQLAlchemy + WebSocket + LangGraph Python 에이전트**를 MVP 구성으로 정리한다. FastAPI·Supabase DB·LangGraph 직접 제어는 사용자 요청에 따른 확정 선택이며, SQLAlchemy·asyncpg·Alembic은 업무 DB 기반에 적용했으며 앱 프레임워크 등 나머지는 MVP 권장안이다. 권장 구성에서 앱은 TypeScript, 백엔드와 에이전트는 Python으로 작성하고 OpenAPI·JSON Schema로 계약을 연결한다.
 
-각자 기기 참여, 앱과 FastAPI 백엔드 통신, GPS 필수, LangGraph로 상태·노드·분기를 직접 제어하며 Google Maps MCP·인터넷 검색 tool을 사용하는 방식은 확정 요구사항이다. 백엔드는 `api`에서 버전·도메인 router 등록을 관리하고 엔드포인트는 각 도메인의 `routers.py`에 둔다. LLM 클라이언트는 FastAPI 앱 수명에 맞춘 풀로 관리하고 외부 I/O는 비동기로 처리한다. FastAPI·Uvicorn·Pydantic Settings·표준 JSON logging·공급자 중립 비동기 LLM 풀·SQLAlchemy asyncio·asyncpg·Alembic 환경을 구현했고, pytest·HTTPX 2·Ruff로 검증한다. 나머지 업무 기능과 외부 연동은 미구현이다. [실행·검증 안내](../../README.md)를 따른다.
+각자 기기 참여, 앱과 FastAPI 백엔드 통신, GPS 필수, LangGraph로 상태·노드·분기를 직접 제어하며 Google Maps MCP·인터넷 검색 tool을 사용하는 방식은 확정 요구사항이다. 백엔드는 `api`에서 버전·도메인 router 등록을 관리하고 엔드포인트는 각 도메인의 `routers.py`에 둔다. LLM 클라이언트는 FastAPI 앱 수명에 맞춘 풀로 관리하고 외부 I/O는 비동기로 처리한다. FastAPI·Uvicorn·Pydantic Settings·표준 JSON logging·공급자 중립 비동기 LLM 풀·SQLAlchemy asyncio·asyncpg·Alembic 환경을 구현했고, pytest·HTTPX 2·Ruff로 검증한다. 게스트 인증·모임 참여·최소 여행 생성도 구현했다. 나머지 업무 기능과 외부 연동은 미구현이다. [실행·검증 안내](../../README.md)를 따른다.
 
 ## 구성표
 
@@ -117,7 +117,7 @@ MVP의 모임 참여는 백엔드가 발급하는 게스트 세션을 권장한�
 
 ## 백엔드 구조 기준
 
-Python 요구 조건은 `>=3.12`이며 기존 `src/trip_app` 안에 서버 기반을 구현했다. 런타임은 FastAPI·Uvicorn·Pydantic Settings·SQLAlchemy asyncio·asyncpg·Alembic, 개발 의존성은 pytest·pytest-asyncio·HTTPX 2·Ruff다. 범위는 `pyproject.toml`, 검증한 정확한 버전은 `uv.lock`에 기록한다. SQLAlchemy·asyncpg·Alembic은 의존성과 기반을 구현했고 실제 로컬 PostgreSQL로 검증했다. 실제 Supabase 연결·LangGraph·업무 테이블은 아직 없다. 아래는 전체 구조 기준으로 미래의 업무 파일도 포함한다.
+Python 요구 조건은 `>=3.12`이며 기존 `src/trip_app` 안에 서버 기반을 구현했다. 런타임은 FastAPI·Uvicorn·Pydantic Settings·SQLAlchemy asyncio·asyncpg·Alembic, 개발 의존성은 pytest·pytest-asyncio·HTTPX 2·Ruff다. 범위는 `pyproject.toml`, 검증한 정확한 버전은 `uv.lock`에 기록한다. SQLAlchemy·asyncpg·Alembic은 의존성과 기반을 구현했고 실제 로컬 PostgreSQL로 검증했다. 게스트·모임·참여·초대·최소 여행 업무 테이블도 구현했다. 실제 Supabase 연결·LangGraph·게임·기록 저장은 아직 없다. 아래는 전체 구조 기준으로 미래의 업무 파일도 포함한다.
 
 ```text
 src/trip_app/
@@ -140,7 +140,7 @@ docs/app/             # 위 폴더와 도메인의 설계 문서
 
 각 폴더의 책임·의존 관계는 [백엔드 구조](../app/README.md)를 기준으로 삼는다. 도메인의 `routers.py`를 API 버전 router에서 등록한다. LangGraph 상태·노드·분기·실행·문맥 구성은 `agents`, 업무 히스토리는 `histories`, 여행 기록은 `trips`·`timeline`·`photos`로 구분한다. 게임 결과·최종 선택의 원본은 `games`·`decisions`가 소유하며 타임라인에는 연결된 사건을 저장한다. 그래프와 공통 LLM 풀의 책임을 구분한다.
 
-Alembic 환경은 루트 `alembic.ini`·`migrations/`이며 아직 revision은 없다. 모바일 앱·계약 생성물 경로는 도입 시 정한다. 이전 `apps/api/app` 분리 제안보다 현재 `src/trip_app` 구조와 사용자 지정 도메인 구성을 우선하며, 이 문서 변경으로 기존 코드를 이동하지 않는다.
+Alembic 환경은 루트 `alembic.ini`·`migrations/`이며 초기 0001_participation revision이 있다. 모바일 앱·계약 생성물 경로는 도입 시 정한다. 이전 `apps/api/app` 분리 제안보다 현재 `src/trip_app` 구조와 사용자 지정 도메인 구성을 우선하며, 이 문서 변경으로 기존 코드를 이동하지 않는다.
 
 ## 초기 운영과 도입 순서
 
