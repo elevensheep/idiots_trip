@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 import math
 import sys
 from collections import deque
@@ -16,41 +15,25 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
-logger = logging.getLogger(__name__)
+if TYPE_CHECKING:
+    from langchain_core.tools import BaseTool
 
+from trip_app.core.exceptions import (
+    AcquireTimeoutError,
+    CallTimeoutError,
+    DeadlineExpired,
+    LLMClientFatalError,
+    LLMNotConfiguredError,
+    PoolBusyError,
+    PoolClosedError,
+    PoolUnavailableError,
+)
+from trip_app.core.exceptions import LLMPoolError as LLMPoolError
+from trip_app.core.logger import get_logger
 
-class LLMPoolError(Exception):
-    """앱 계층 LLM 자원 오류."""
-
-
-class PoolBusyError(LLMPoolError):
-    """동시 사용 슬롯과 대기열 포화."""
-
-
-class PoolClosedError(LLMPoolError):
-    """풀 종료 또는 사용권 회수."""
-
-
-class PoolUnavailableError(LLMPoolError):
-    """정상 클라이언트 슬롯이 남아 있지 않음."""
-
-
-class AcquireTimeoutError(LLMPoolError):
-    """슬롯 획득 시간 초과."""
-
-
-class CallTimeoutError(LLMPoolError):
-    """호출·스트림·스트림 정리 시간 초과."""
-
-
-class LLMNotConfiguredError(LLMPoolError):
-    """외부 제공자 미연결."""
-
-
-class LLMClientFatalError(LLMPoolError):
-    """어댑터가 재사용 불가능하다고 분류한 오류."""
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,15 +46,24 @@ class LLMMessage:
 class LLMRequest:
     messages: tuple[LLMMessage, ...]
     options: Mapping[str, object] = field(default_factory=dict)
+    tools: tuple[BaseTool, ...] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "messages", tuple(self.messages))
+        object.__setattr__(self, "tools", tuple(self.tools))
         object.__setattr__(self, "options", MappingProxyType(dict(self.options)))
+
+
+@dataclass(frozen=True, slots=True)
+class LLMToolCall:
+    name: str
+    arguments: dict[str, Any]
 
 
 @dataclass(frozen=True, slots=True)
 class LLMResponse:
     text: str
+    tool_calls: tuple[LLMToolCall, ...] = ()
 
 
 class AsyncLLMClient(Protocol):
@@ -105,10 +97,6 @@ async def create_unconfigured_client() -> AsyncLLMClient:
     return UnconfiguredLLMClient()
 
 
-class _DeadlineExpired(Exception):
-    """제공자가 직접 발생시킨 TimeoutError와 구분한다."""
-
-
 def _consume_task_result(task: asyncio.Task[Any]) -> None:
     if not task.cancelled():
         task.exception()
@@ -136,7 +124,7 @@ async def _bounded[T](
         raise
     if not done:
         task.cancel()
-        raise _DeadlineExpired
+        raise DeadlineExpired
     return task.result()
 
 
@@ -173,7 +161,7 @@ class _Resource:
     async def _close(self) -> None:
         try:
             await _bounded(self.client.aclose(), self.cleanup_timeout)
-        except _DeadlineExpired:
+        except DeadlineExpired:
             logger.warning("llm.client_close_timeout")
         except (Exception, asyncio.CancelledError):
             logger.warning("llm.client_close_failed", exc_info=True)
@@ -253,7 +241,7 @@ class _ManagedStream:
         self._commands.put_nowait(pending)
         try:
             return await _bounded(pending, remaining)
-        except _DeadlineExpired as exc:
+        except DeadlineExpired as exc:
             self._lease._tainted = True
             raise CallTimeoutError from exc
         except (asyncio.CancelledError, LLMClientFatalError):
@@ -269,7 +257,7 @@ class _ManagedStream:
                 self._commands.put_nowait(None)
         try:
             await _bounded(asyncio.shield(self._worker), self._lease._pool._cleanup_timeout)
-        except _DeadlineExpired as exc:
+        except DeadlineExpired as exc:
             self._worker.cancel()
             self._lease._tainted = True
             raise CallTimeoutError from exc
@@ -309,7 +297,7 @@ class LLMLease:
                 self._pool._call_timeout,
                 self._pool._operations,
             )
-        except _DeadlineExpired as exc:
+        except DeadlineExpired as exc:
             self._tainted = True
             raise CallTimeoutError from exc
         except (asyncio.CancelledError, LLMClientFatalError):
@@ -458,7 +446,8 @@ class LLMClientPool:
                         if self._waiting >= self._max_waiters:
                             logger.warning(
                                 "llm.pool_busy",
-                                extra={"in_use": self.in_use, "waiting": self.waiting},
+                                in_use=self.in_use,
+                                waiting=self.waiting,
                             )
                             raise PoolBusyError
                         self._waiting += 1
@@ -477,11 +466,9 @@ class LLMClientPool:
                     self._active[lease] = owner
                     logger.debug(
                         "llm.acquired",
-                        extra={
-                            "in_use": self.in_use,
-                            "waiting": self.waiting,
-                            "acquire_wait_ms": (asyncio.get_running_loop().time() - started) * 1000,
-                        },
+                        in_use=self.in_use,
+                        waiting=self.waiting,
+                        acquire_wait_ms=(asyncio.get_running_loop().time() - started) * 1000,
                     )
                     return lease
         except TimeoutError as exc:

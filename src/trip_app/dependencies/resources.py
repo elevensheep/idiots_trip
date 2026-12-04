@@ -1,6 +1,7 @@
 from starlette.requests import HTTPConnection
 
-from trip_app.core.resources import AppNotReadyError, AppResources
+from trip_app.core.exceptions import AppNotReadyError
+from trip_app.core.resources import AppResources
 
 
 def get_resources(connection: HTTPConnection) -> AppResources:

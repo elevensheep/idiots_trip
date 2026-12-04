@@ -1,6 +1,5 @@
 """앱 조립과 lifespan. import 시 환경 로딩·네트워크 연결을 시작하지 않는다."""
 
-import logging
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -8,35 +7,35 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
+from trip_app.agents.chat_client import OpenAIChatClient
+from trip_app.agents.graph import RecommendationGraph
+from trip_app.agents.graph.tools.providers import GoogleMapsLookup, TavilySearch
 from trip_app.api.errors import error_response
 from trip_app.api.middleware import RequestContextMiddleware
 from trip_app.api.router import router
-from trip_app.core.client import (
-    AcquireTimeoutError,
-    CallTimeoutError,
-    LLMClientFactory,
-    LLMClientPool,
-    LLMNotConfiguredError,
-    LLMPoolError,
-    PoolBusyError,
-    PoolClosedError,
-    PoolUnavailableError,
-    create_unconfigured_client,
-)
+from trip_app.core.client import LLMClientFactory, LLMClientPool, create_unconfigured_client
 from trip_app.core.config import Settings
-from trip_app.core.database import (
-    Database,
+from trip_app.core.database import Database
+from trip_app.core.exceptions import (
+    AcquireTimeoutError,
+    AppNotReadyError,
+    CallTimeoutError,
     DatabaseAcquireTimeoutError,
     DatabaseClosedError,
     DatabaseCommandTimeoutError,
     DatabaseError,
     DatabaseNotConfiguredError,
+    DomainError,
+    LLMNotConfiguredError,
+    LLMPoolError,
+    PoolBusyError,
+    PoolClosedError,
+    PoolUnavailableError,
 )
-from trip_app.core.domain_errors import DomainError
-from trip_app.core.logger import configure_logging, environment_context
-from trip_app.core.resources import AppNotReadyError, AppResources
+from trip_app.core.logger import configure_logging, environment_context, get_logger
+from trip_app.core.resources import AppResources
 
-logger = logging.getLogger("trip_app.lifecycle")
+logger = get_logger("trip_app.lifecycle")
 
 
 async def _database_error_handler(request: Request, exc: DatabaseError) -> JSONResponse:
@@ -49,7 +48,7 @@ async def _database_error_handler(request: Request, exc: DatabaseError) -> JSONR
         status, code = 504, "database_acquire_timeout"
     elif isinstance(exc, DatabaseCommandTimeoutError):
         status, code = 504, "database_command_timeout"
-    logger.warning("database.request_rejected", extra={"error_code": code})
+    logger.warning("database.request_rejected", error_code=code)
     return error_response(status, code, "DB 자원을 사용할 수 없습니다.")
 
 
@@ -68,14 +67,35 @@ async def _pool_error_handler(request: Request, exc: LLMPoolError) -> JSONRespon
         status, code = 504, "llm_acquire_timeout"
     elif isinstance(exc, CallTimeoutError):
         status, code = 504, "llm_call_timeout"
-    logger.warning("llm.request_rejected", extra={"error_code": code})
+    logger.warning("llm.request_rejected", error_code=code)
     return error_response(status, code, message)
+
+
+def _build_recommendation_graph(settings: Settings, pool: LLMClientPool) -> RecommendationGraph:
+    maps_key = settings.google_maps_api_key
+    search_key = settings.tavily_api_key
+    timeout = settings.recommendation_tool_timeout_seconds
+    return RecommendationGraph(
+        maps=(
+            GoogleMapsLookup(maps_key.get_secret_value(), timeout_seconds=timeout)
+            if maps_key and maps_key.get_secret_value().strip()
+            else None
+        ),
+        search=(
+            TavilySearch(search_key.get_secret_value(), timeout_seconds=timeout)
+            if search_key and search_key.get_secret_value().strip()
+            else None
+        ),
+        pool=pool,
+        tool_timeout=timeout,
+    )
 
 
 def create_app(
     settings: Settings | None = None,
     *,
     llm_client_factory: LLMClientFactory | None = None,
+    recommendation_graph: RecommendationGraph | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -84,10 +104,21 @@ def create_app(
         env_token = environment_context.set(configuration.app_env)
         try:
             async with AsyncExitStack() as stack:
+                factory = llm_client_factory
+                model = configuration.recommendation_model
+                key = configuration.openai_api_key
+                if factory is None and model is not None and key is not None:
+
+                    async def openai_factory():
+                        return OpenAIChatClient(
+                            model=model,
+                            api_key=key.get_secret_value(),
+                            timeout=configuration.llm_call_timeout_seconds,
+                        )
+
+                    factory = openai_factory
                 pool = await LLMClientPool.create(
-                    llm_client_factory
-                    if llm_client_factory is not None
-                    else create_unconfigured_client,
+                    factory if factory is not None else create_unconfigured_client,
                     pool_size=configuration.llm_pool_size,
                     max_waiters=configuration.llm_max_waiters,
                     acquire_timeout_seconds=configuration.llm_acquire_timeout_seconds,
@@ -103,8 +134,13 @@ def create_app(
                 application.state.resources = AppResources(
                     settings=configuration,
                     llm_pool=pool,
-                    llm_configured=llm_client_factory is not None,
+                    llm_configured=factory is not None,
                     database=database,
+                    recommendation_graph=(
+                        recommendation_graph
+                        if recommendation_graph is not None
+                        else _build_recommendation_graph(configuration, pool)
+                    ),
                 )
                 logger.info("app.started")
                 try:

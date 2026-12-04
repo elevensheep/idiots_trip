@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trip_app.core.config import Settings
-from trip_app.core.domain_errors import DomainError
+from trip_app.core.exceptions import DomainError
 from trip_app.users.models import User, UserSession, utc_now
 from trip_app.users.repository import UserRepository
 from trip_app.users.schemas import SessionIssued, UserView

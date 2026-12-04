@@ -2,13 +2,11 @@
 
 from dataclasses import dataclass
 
+from trip_app.agents.graph import RecommendationGraph
 from trip_app.core.client import LLMClientPool
 from trip_app.core.config import Settings
 from trip_app.core.database import Database
-
-
-class AppNotReadyError(RuntimeError):
-    """lifespan 밖이거나 아직 앱 자원이 준비되지 않음."""
+from trip_app.core.exceptions import AppNotReadyError as AppNotReadyError
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,3 +15,4 @@ class AppResources:
     llm_pool: LLMClientPool
     llm_configured: bool
     database: Database | None = None
+    recommendation_graph: RecommendationGraph | None = None

@@ -115,6 +115,17 @@ def test_configured_factory_is_used_once_per_slot_and_closed(settings):
     assert all(item.close_count == 1 for item in clients)
 
 
+def test_recommendation_environment_configures_pool_without_network():
+    settings = Settings(
+        _env_file=None, app_env="test", recommendation_model="model", openai_api_key="test-key"
+    )
+    application = create_app(settings)
+    with TestClient(application) as client:
+        assert client.get("/api/v1/health/ready").json()["llm"] == "configured"
+        pool = application.state.resources.llm_pool
+    assert pool.closed
+
+
 def test_health_and_openapi_have_only_implemented_endpoints(settings):
     with TestClient(create_app(settings)) as client:
         assert client.get("/api/v1/health/live").json() == {"status": "ok"}
@@ -137,10 +148,7 @@ def test_domain_router_scaffolds_exist():
     for name in (
         "trips",
         "games",
-        "decisions",
-        "timeline",
         "photos",
-        "agents",
         "histories",
     ):
         domain = importlib.import_module(f"trip_app.{name}.routers")

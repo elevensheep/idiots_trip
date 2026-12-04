@@ -1,6 +1,6 @@
 # 여행 놀이 어시스턴트 백엔드
 
-Python 3.12 이상과 FastAPI를 사용하는 서버 기반이다. 앱 생성·비동기 lifespan·설정·JSON 로그·버전별 라우터·의존성 주입·비동기 LLM 풀·SQLAlchemy 비동기 DB 기반과 Alembic 환경을 구현했다. 기존 `src/trip_app` 구조를 유지한다.
+Python 3.12 이상과 FastAPI를 사용하는 서버 기반이다. 앱 생성·비동기 lifespan·설정·structlog JSON 로그·버전별 라우터·의존성 주입·비동기 LLM 풀·SQLAlchemy 비동기 DB 기반과 Alembic 환경을 구현했다. 기존 `src/trip_app` 구조를 유지한다.
 
 ## 설치와 실행
 
@@ -17,7 +17,7 @@ uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8000 --reload 
 - 앱 자원 준비 확인: `GET http://127.0.0.1:8000/api/v1/health/ready` → `{"status":"ready","llm":"unconfigured","database":"unconfigured"}`
 - OpenAPI: `http://127.0.0.1:8000/openapi.json`, Swagger UI: `http://127.0.0.1:8000/docs`
 
-`ready`는 LLM 풀 상태와 활성 DB의 실제 `SELECT 1` 성공을 확인한다. `database=unconfigured`는 명시적인 DB 없는 기반 모드이고, `connected`는 이번 검사에서 연결에 성공했다는 뜻이다. DB를 켰다면 시작 시 필수 연결 확인에 실패할 경우 앱이 시작되지 않는다. 실행 중 DB 장애·획득 timeout은 readiness 오류로 반영한다. `llm=configured`는 factory 주입 여부이며 외부 모델 연결 성공을 보장하지 않는다. 실제 추천 API는 아직 없다.
+`ready`는 LLM 풀 상태와 활성 DB의 실제 `SELECT 1` 성공을 확인한다. `database=unconfigured`는 명시적인 DB 없는 기반 모드이고, `connected`는 이번 검사에서 연결에 성공했다는 뜻이다. DB를 켰다면 시작 시 필수 연결 확인에 실패할 경우 앱이 시작되지 않는다. 실행 중 DB 장애·획득 timeout은 readiness 오류로 반영한다. `llm=configured`는 모델 설정 또는 factory 주입이 완료됐다는 의미다. 추천 모델과 도구의 실호출 여부는 준비 상태 응답에 포함하지 않는다.
 
 `--no-access-log`는 Uvicorn 기본 접근 로그의 원시 URL·query 기록을 끈다. 앱의 JSON 접근 로그는 라우트 템플릿·메서드·상태·처리 시간·서버 생성 요청 ID만 기록한다. Uvicorn 자체 시작·종료 로그는 별도 형식이다.
 
@@ -35,7 +35,7 @@ uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8000 --reload 
 | `LLM_CALL_TIMEOUT_SECONDS` | `30` | 한 호출·스트림 소비 전체의 제한, 유한 양수 |
 | `SHUTDOWN_GRACE_SECONDS` | `5` | 종료 정리 단계의 유한 대기, 유한 양수 |
 
-수치는 실행 가능한 로컬 초기값이며 운영 부하·제공자 예산 검증값이 아니다. DB 설정은 아래에서 설명한다. 제공자·모델·API 키 설정과 그래프 실행 제한은 아직 읽지 않는다. `.env`의 미지원 값은 무시되며, 환경 변수에 키를 넣는 것만으로 외부 연결이 활성화되지 않는다.
+수치는 실행 가능한 로컬 초기값이며 운영 부하·제공자 예산 검증값이 아니다. 추천 모델·도구와 DB 설정은 아래에서 설명한다. LLM 클라이언트는 factory로도 주입할 수 있다.
 
 ## 코드와 외부 연동 상태
 
@@ -44,11 +44,13 @@ uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8000 --reload 
 - `dependencies`: 앱 자원·설정·LLM 풀·서비스 주입. HTTP와 WebSocket에 사용할 수 있는 `HTTPConnection`으로 자원을 찾는다. 테스트에서는 `dependency_overrides`를 사용할 수 있다.
 - `core`: 불변 설정·JSON 로깅·공급자 중립 LLM 계약과 풀. 요청별 입력을 공유 클라이언트에 저장하지 않는다.
 
-LLM 제공자·SDK·모델은 미정이다. 기본 `UnconfiguredLLMClient`는 네트워크를 사용하지 않고 호출하면 `LLMNotConfiguredError`를 발생시킨다. 테스트의 가짜 클라이언트는 테스트 코드 안에만 있다. Supabase PostgreSQL용 연결·세션·마이그레이션 기반은 구현했으며 실제 Supabase 연결은 아직 검증하지 않았다. 게스트 인증·서버 GPS 검증·모임 참여는 구현했다. LangGraph·Google Maps MCP·검색·모바일 GPS 획득·게임·기록·사진·WebSocket은 아직 연동하지 않았다.
+추천 모델은 OpenAI 모델 이름과 API 키로 구성할 수 있다. 모델을 설정하지 않은 로컬 실행에는 `UnconfiguredLLMClient`를 사용한다. Supabase PostgreSQL용 연결·세션·마이그레이션 기반은 구현했으며 실제 Supabase 연결은 아직 검증하지 않았다. 게스트 인증·서버 GPS 검증·모임 참여는 구현했다. LangGraph 추천, Google Maps MCP·Tavily 어댑터와 결정 타임라인을 구현했다. 제공자 실호출, 모바일 GPS, 게임 실행, 사진, WebSocket은 후속 단계다.
 
 ## LLM 어댑터 교체
 
 `core/client.py`의 `AsyncLLMClient` 계약을 구현하는 비동기 factory를 `create_app(llm_client_factory=...)`에 전달한다. factory는 슬롯마다 독립된 클라이언트를 반환해야 한다. `generate(request)`는 `LLMResponse`, `stream(request)`는 닫을 수 있는 비동기 iterator, `aclose()`는 비동기 정리를 제공한다. 동기 SDK를 직접 호출하거나 취소를 무시하는 어댑터는 지원 계약에 맞지 않는다.
+
+추천용 어댑터는 `LLMRequest.tools`로 받은 도구를 모델에 바인딩하고, 모델이 선택한 도구 이름과 인자를 `LLMResponse.tool_calls`에 담아 반환한다. 도구 실행은 추천 그래프가 담당한다.
 
 ```python
 from trip_app.core.client import LLMMessage, LLMRequest
@@ -65,9 +67,9 @@ async with llm_pool.acquire() as lease:
             consume(chunk)
 ```
 
-SDK 생성·인증·모델 선택·실제 호출은 어댑터에서 별도로 구현·검증해야 한다. 재시도는 자동 수행하지 않으며, 필요하면 슬롯을 반환한 뒤 전체 실행 예산 안에서 상위 계층이 제한적으로 수행한다. 풀은 worker마다 독립되므로 전체 동시 사용 상한은 worker 수에 비례한다. 상세한 실패·종료 정책은 [LLM 풀 문서](docs/app/core/client.md)를 따른다.
+교체하는 어댑터는 해당 SDK의 생성·인증·모델 호출을 구현한다. 재시도는 자동 수행하지 않으며, 필요하면 슬롯을 반환한 뒤 전체 실행 예산 안에서 상위 계층이 제한적으로 수행한다. 풀은 worker마다 독립되므로 전체 동시 사용 상한은 worker 수에 비례한다. 상세한 실패·종료 정책은 [LLM 풀 문서](docs/app/core/client.md)를 따른다.
 
-오류는 `{"error":{"code":"...","message":"...","request_id":"..."}}` 형식이다. 포화·종료·미연결은 503, 획득·호출 시간 초과는 504로 변환한다. 스트림 응답을 이미 시작했다면 HTTP 상태 변경은 불가능하므로 향후 스트리밍 API에서 별도 이벤트 계약이 필요하다. 이번에는 외부 LLM 호출 endpoint를 노출하지 않는다.
+풀 오류가 HTTP 응답으로 전파되면 `{"error":{"code":"...","message":"...","request_id":"..."}}` 형식을 사용한다. 포화·종료·미연결은 503, 획득·호출 시간 초과는 504로 변환한다. 추천 실행 중 발생한 모델 오류는 추천 상태 `tool_failed`로 반환한다. 스트림 응답을 이미 시작했다면 HTTP 상태 변경은 불가능하므로 향후 스트리밍 API에서 별도 이벤트 계약이 필요하다.
 
 ## 검증
 
@@ -170,3 +172,26 @@ docker stop trip-app-postgres-test
 `tests/integration/test_participation.py`는 기존 TEST_POSTGRES_URL·TEST_POSTGRES_ALLOW_DDL=1 opt-in을 사용한다. 격리된 실제 PostgreSQL에 무작위 스키마를 만들고 Alembic 적용·되돌리기·재적용, 실제 HTTP 인증·모임 원자성·중복 요청·권한·GPS·초대·탈퇴를 검증한다. loopback 주소만 허용하고 실제 Supabase에 DDL을 적용하지 않는다.
 
 목적·조건 PATCH는 생략한 필드를 유지하고 constraints/custom_purpose의 명시적 null은 값을 지운다. purpose=null은 거절하며 기존 값과 합친 최종 목적을 검증한다. expected_version만 보낸 빈 변경은 버전을 증가시키지 않는다. 직접 입력 목적에는 1~100자의 custom_purpose가 필요하다.
+
+## 추천·최종 결정·타임라인
+
+먼저 전용 마이그레이션 환경 변수로 `uv run --locked alembic upgrade head --sql`을 검토하고, 해당 업무 스키마에 `uv run --locked alembic upgrade head`를 적용한다. 새 revision은 `0002_recommendation_decisions`이다.
+
+| 환경 변수 | 기본값 | 용도 |
+| --- | --- | --- |
+| `RECOMMENDATION_MODEL` | 미설정 | 도구 호출을 지원하는 OpenAI 모델 이름 |
+| `OPENAI_API_KEY` | 미설정 | 추천 모델의 서버 자격 증명 |
+| `TAVILY_API_KEY` | 미설정 | 서버의 웹 검색 자격 증명 |
+| `GOOGLE_MAPS_API_KEY` | 미설정 | 서버의 Google Maps MCP 자격 증명 |
+| `RECOMMENDATION_TOOL_TIMEOUT_SECONDS` | `8` | 모델 도구 선택 단계와 각 조회 도구의 호출 제한. 0초 초과, 최대 30초 |
+
+모델 이름과 API 키를 설정하고 사용할 도구의 키를 환경에 주입한다. 도구 선택 기준은 [추천 프롬프트](src/trip_app/agents/prompts/information.yml)에서 수정한다. 모델은 `bind_tools()`로 등록된 `search_maps`·`search_web` 중 필요한 도구를 선택한다. 모델에는 모임의 목적과 입력 제약을 전달하고, 좌표는 서버가 도구 실행 시 적용한다.
+
+1. 현재 GPS가 유효한 모임 참여자가 `POST /api/v1/meetings/{meeting_id}/recommendations`에 새 UUID `Idempotency-Key`를 보낸다. 모임의 현재 목적·제약과 생성 시 고정한 기준 위치를 사용한다.
+2. `GET /api/v1/meetings/{meeting_id}/recommendations/{run_id}`로 저장된 결과를 조회한다. 같은 요청 키는 같은 실행을 반환한다. `insufficient_candidates`는 저장할 후보가 부족한 상태이며 `tool_failed`는 모델 미설정·실패, 도구 실패, 실행 만료 등에 사용한다. 모임 버전이나 요청자의 GPS 유효성이 바뀌면 완료 시 `stale`을 반환한다.
+3. 모임 생성자가 `POST /api/v1/meetings/{meeting_id}/decisions`에 `{run_id, candidate_id}`를 보내 선택을 확정한다. 같은 선택의 재전송은 동일한 결정 ID를 반환한다.
+4. 활성 참여자는 `GET /api/v1/trips/{trip_id}/timeline`에서 확정 당시 출처와 시각이 포함된 결정 기록을 최신순으로 조회한다. 여러 페이지는 `next_cursor`를 `cursor`로 전달한다.
+
+후보는 원문 링크가 있는 웹 검색 페이지다. 위치·영업·가격·제약 충족 여부는 선택 전에 원문에서 확인한다. Maps 미리보기는 첫 실행 응답에만 포함한다. 사용 화면이 생기면 미리보기 바로 뒤에 원본 링크와 Google Maps 출처를 표시한다. 검색에는 기준 좌표를 소수점 두 자리로 줄여 보내고, Maps에는 기준 좌표를 전달한다. 목적과 입력 제약은 각 도구의 질의에 사용한다. [Google Maps 이용 조건](https://cloud.google.com/maps-platform/terms/maps-service-terms)
+
+복불복 그래프는 `LuckGraph(gateway).run(round_snapshot)`으로 게임 라운드를 열고, 진행 중이면 `waiting_for_game`을 반환한다. 참가자 입력을 집계한 결과가 커밋된 뒤 `resume(round_id)`를 호출하면 게임 서비스가 확정한 승자 또는 동점 후보를 반환한다. 게임별 규칙·제출 API·DB 저장과 결과 타임라인 기록은 후속 단계다. [게임 서비스 계약](docs/app/games/games.md#현재-서버-계약) · [백엔드 검증 가이드](docs/guides/backend-validation.md)

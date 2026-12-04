@@ -1,16 +1,15 @@
 """ASGI 요청 문맥과 안전한 접근 로그. 스트리밍 완료까지 문맥을 유지한다."""
 
 import asyncio
-import logging
 from time import perf_counter
 from uuid import uuid4
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from trip_app.api.errors import error_response
-from trip_app.core.logger import environment_context, request_id_context
+from trip_app.core.logger import environment_context, get_logger, request_id_context
 
-logger = logging.getLogger("trip_app.http")
+logger = get_logger("trip_app.http")
 
 
 class RequestContextMiddleware:
@@ -47,7 +46,7 @@ class RequestContextMiddleware:
             logger.info("request.cancelled")
             raise
         except Exception:
-            logger.error("request.failed", extra={"error_code": "internal_error"})
+            logger.error("request.failed", error_code="internal_error", exc_info=True)
             if response_started:
                 raise
             response = error_response(500, "internal_error", "서버에서 요청을 처리하지 못했습니다.")
@@ -57,12 +56,10 @@ class RequestContextMiddleware:
             route = scope.get("route")
             logger.info(
                 "request.completed",
-                extra={
-                    "method": scope["method"],
-                    "route_template": getattr(route, "path", None),
-                    "status_code": status_code,
-                    "duration_ms": round((perf_counter() - started_at) * 1000, 3),
-                },
+                method=scope["method"],
+                route_template=getattr(route, "path", None),
+                status_code=status_code,
+                duration_ms=round((perf_counter() - started_at) * 1000, 3),
             )
             environment_context.reset(env_token)
             request_id_context.reset(token)

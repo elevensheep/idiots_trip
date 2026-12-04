@@ -87,3 +87,11 @@ def test_unknown_dotenv_values_do_not_become_settings(tmp_path):
     settings = Settings()
     assert secret not in repr(settings)
     assert not hasattr(settings, "unknown_provider_token")
+
+
+def test_recommendation_model_requires_nonblank_key_without_leaking_it():
+    with pytest.raises(ValidationError, match="OPENAI_API_KEY"):
+        Settings(recommendation_model="model", openai_api_key=" ")
+    settings = Settings(recommendation_model=" model ", openai_api_key="private-model-key")
+    assert settings.recommendation_model == "model"
+    assert "private-model-key" not in repr(settings)

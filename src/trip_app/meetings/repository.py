@@ -33,7 +33,8 @@ class MeetingRepository:
     async def meeting(self, meeting_id: UUID, *, lock: bool = False) -> Meeting | None:
         query = select(Meeting).where(Meeting.id == meeting_id)
         if lock:
-            query = query.with_for_update()
+            # 잠금으로 얻은 최신 행을 세션에 남은 이전 객체에도 반영한다.
+            query = query.with_for_update().execution_options(populate_existing=True)
         return await self.session.scalar(query)
 
     async def membership(self, meeting_id: UUID, user_id: UUID) -> Membership | None:

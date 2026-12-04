@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from trip_app.core.config import Settings
-from trip_app.core.domain_errors import DomainError
+from trip_app.core.exceptions import DomainError
 from trip_app.dependencies.auth import Principal
 from trip_app.meetings.models import Invitation, Meeting, Membership
 from trip_app.meetings.repository import MeetingRepository
@@ -71,7 +71,7 @@ class MeetingService:
         self.settings = settings
         self.repository = MeetingRepository(session)
 
-    async def _authorized(self, meeting_id: UUID, principal: Principal, *, owner=False, lock=False):
+    async def authorize(self, meeting_id: UUID, principal: Principal, *, owner=False, lock=False):
         meeting = await self.repository.meeting(meeting_id, lock=lock)
         if meeting is None:
             raise DomainError(404, "meeting_not_found", "모임을 찾을 수 없습니다.")
@@ -163,12 +163,12 @@ class MeetingService:
 
     async def get(self, meeting_id: UUID, principal: Principal) -> MeetingView:
         async with self.session.begin():
-            meeting, _member = await self._authorized(meeting_id, principal, lock=True)
+            meeting, _member = await self.authorize(meeting_id, principal, lock=True)
             return await self._view(meeting, principal)
 
     async def issue_invite(self, meeting_id: UUID, principal: Principal) -> InviteView:
         async with self.session.begin():
-            await self._authorized(meeting_id, principal, owner=True, lock=True)
+            await self.authorize(meeting_id, principal, owner=True, lock=True)
             now = datetime.now(UTC)
             await self.repository.revoke_invitations(meeting_id, now)
             token = token_urlsafe(32)
@@ -184,7 +184,7 @@ class MeetingService:
 
     async def revoke_invite(self, meeting_id: UUID, principal: Principal) -> None:
         async with self.session.begin():
-            await self._authorized(meeting_id, principal, owner=True, lock=True)
+            await self.authorize(meeting_id, principal, owner=True, lock=True)
             await self.repository.revoke_invitations(meeting_id, datetime.now(UTC))
 
     async def join(self, principal: Principal, payload: JoinMeeting) -> MeetingView:
@@ -218,7 +218,7 @@ class MeetingService:
         self, meeting_id: UUID, principal: Principal, location: Location
     ) -> MeetingView:
         async with self.session.begin():
-            meeting, member = await self._authorized(meeting_id, principal, lock=True)
+            meeting, member = await self.authorize(meeting_id, principal, lock=True)
             validate_location(location, self.settings, datetime.now(UTC))
             self._set_location(member, location)
             meeting.version += 1
@@ -228,7 +228,7 @@ class MeetingService:
         self, meeting_id: UUID, principal: Principal, payload: UpdateContext
     ) -> MeetingView:
         async with self.session.begin():
-            meeting, _member = await self._authorized(meeting_id, principal, owner=True, lock=True)
+            meeting, _member = await self.authorize(meeting_id, principal, owner=True, lock=True)
             if meeting.version != payload.expected_version:
                 raise DomainError(
                     409, "meeting_version_conflict", "최신 모임 상태를 다시 확인하세요."

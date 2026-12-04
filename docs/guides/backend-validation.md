@@ -91,3 +91,9 @@ unset OWNER_TOKEN PEER_TOKEN API_BASE_URL
 실제 Supabase 주소·비밀번호·CA·역할은 운영 담당자가 환경으로 제공해야 한다. 현재 로컬 PostgreSQL 결과는 Supabase session 풀러·TLS 호스트/인증서 검증·역할 권한·리전·휴면·연결 한도를 검증한 결과가 아니다. 원격 마이그레이션은 대상·SQL·권한을 검토한 별도 배포 작업으로만 수행하고 일반 검증 명령에서 DDL을 자동 적용하지 않는다.
 
 Android·iOS 앱 개발은 별도 후속 작업이다. GPS 권한 거절·재허용, 위치 서비스 꺼짐, 정확도·시각·실내외 수신, 앱 종료·재실행, 두 실제 기기의 네트워크 단절·복구는 기기에서 검증해야 한다. 백엔드 테스트만으로 이 검증을 완료한 것으로 표시하지 않는다.
+
+## 추천부터 결정 기록까지
+
+`TEST_POSTGRES_URL`과 `TEST_POSTGRES_ALLOW_DDL=1`을 설정한 뒤 `uv run --locked pytest -q -rs tests/integration/test_reconnect.py`를 실행한다. 모의 추천 도구를 주입한 두 ASGI 클라이언트와 실제 PostgreSQL로 기준 위치 전달, 조회 중 조건 변경, 결정 재전송, 타임라인 권한·정렬·페이지 이동과 서버 재시작 후 조회를 확인한다.
+
+`uv run --locked pytest -q tests/test_recommendation_graph.py tests/test_recommendation_providers.py`는 그래프 분기와 HTTP 요청·응답 계약을 테스트한다. 실제 Google Maps MCP와 Tavily 호출에는 각 서비스 키와 이용 조건 확인이 필요하다. 테스트 PostgreSQL 이외 환경에는 마이그레이션을 별도 배포 작업으로 적용한다.

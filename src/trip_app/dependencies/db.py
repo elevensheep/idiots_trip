@@ -6,7 +6,8 @@ from typing import Annotated
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from trip_app.core.database import Database, DatabaseNotConfiguredError
+from trip_app.core.database import Database
+from trip_app.core.exceptions import DatabaseNotConfiguredError
 from trip_app.core.resources import AppResources
 from trip_app.dependencies.resources import get_resources
 

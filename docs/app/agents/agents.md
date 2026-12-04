@@ -2,7 +2,15 @@
 
 `agents/`는 목적·현재 위치·참여자 조건을 바탕으로 정보를 모으고 추천하는 LangGraph 실행을 담당한다. 상태·노드·일반 및 조건부 엣지를 직접 작성하고, 지도·검색·검증·재시도·질문·종료 경로를 코드로 제어한다.
 
-LangGraph 직접 제어와 비동기 실행은 확정 요구사항이다. 아래 파일과 실행 계약은 구현 기준이며, 현재 그래프·저장소·작업 실행기가 구현됐다는 뜻은 아니다. 전체 추천 정책은 [어시스턴트와 데이터](../../planning/assistant-and-data.md), 문맥 정책은 [에이전트 히스토리](../../planning/agent-history.md)를 따른다.
+LangGraph 직접 제어와 비동기 실행은 확정 요구사항이다. 현재는 모임의 추천 그래프와 실행·후보 저장까지 구현했다. 아래 대화·체크포인트 설계는 확장 기준이다. 전체 추천 정책은 [어시스턴트와 데이터](../../planning/assistant-and-data.md), 문맥 정책은 [에이전트 히스토리](../../planning/agent-history.md)를 따른다.
+
+## 구현된 추천
+
+`graph/builder/information.py`의 `StateGraph`는 모임 문맥으로 모델에 도구 선택을 요청하고, 선택된 도구를 실행한 뒤 결과를 검증한다. [추천 프롬프트](../../../src/trip_app/agents/prompts/information.yml)에 도구 선택 기준을 두고, `bind_tools()`로 등록한 `@tool` 함수 `search_maps`·`search_web`을 모델에 제공한다. 모델에는 목적·직접 입력 목적·제약을 전달한다. 실제 질의와 좌표는 도구가 서버의 모임 문맥에서 구성한다.
+
+그래프는 사용 가능한 도구의 호출만 받아들이고 각 도구를 실행당 최대 한 번 호출한다. 모델 설정이 없거나 모델 호출에 실패하면 `tool_failed`로 종료한다. 지도 요약은 출처와 함께 최초 응답에 담는다. 영속 후보는 검색 원문 링크를 가진 최대 3개의 결과다. 가격·운영 시간·거리 자동 검증은 후속 단계다.
+
+`service.py`는 모임별 한 실행만 시작하도록 PostgreSQL 행 잠금과 고유 인덱스를 사용한다. 모델과 외부 도구를 기다리는 동안 DB 연결을 반환한다. 완료 시 변경된 모임 버전과 만료된 GPS를 확인하고 오래된 결과를 공개하지 않는다. 중단된 실행은 만료 후 새 요청이 실행권을 회수한다. 실제 API와 설정은 [루트 README](../../../README.md#추천최종-결정타임라인)를 따른다.
 
 ## 책임과 경계
 
@@ -21,24 +29,27 @@ LangGraph 직접 제어와 비동기 실행은 확정 요구사항이다. 아래
 
 ## 파일 구성
 
-향후 애플리케이션 코드의 `agents/`는 공통 도메인 계층에 그래프 실행 파일을 더한다.
+서버는 기능별 진입점으로 그래프를 실행한다. 추천 API가 `RecommendationGraph.run(context)`를 호출한다. 복불복은 `LuckGraph(gateway).run(round_snapshot)`으로 시작한다. 그래프는 게임 서비스에 라운드를 열도록 요청하고 진행 중인 라운드는 `waiting_for_game`을 반환한다. 입력 검증과 결과 집계가 끝나 커밋되면 `resume(round_id)`로 같은 라운드의 결과를 읽는다. 게임 서비스가 권한·규칙·저장을 담당한다. [게임 서비스 계약](../games/games.md#현재-서버-계약)
+
+두 호출은 `LuckOutcome`에 `round_id`, `status`, `selected_candidate_id`, `winning_candidate_ids`를 담아 반환한다. 단독 승자는 `succeeded`와 선택한 ID를, 동점은 `tied`와 동점 후보 ID 전체를 반환한다. 무효화된 라운드는 `cancelled`를 반환한다. 라운드가 없거나 시작 요청의 스냅샷이 조회된 라운드와 다르면 오류를 반환한다.
 
 ```text
 agents/
-├── routers.py      # 대화·추천·실행 조회·접수·취소 엔드포인트
-├── schemas.py      # 실행 요청·상태·결과 계약
-├── models.py       # 필요할 경우 에이전트 설정 등 고유 영속 모델
-├── repository.py   # 에이전트 고유 데이터 저장·조회가 필요할 때 추가
-├── service.py      # 요청 수락·직렬화·취소·저장·공개 조율
-├── state.py        # 그래프 상태와 필드 갱신·병합 규칙
-├── graph.py        # StateGraph와 일반·조건부 엣지 구성
-├── nodes/          # 문맥·해석·지도·검색·정규화·검증·응답 노드
-├── routing.py      # 질문·재조회·부분 결과·실패·종료 분기
-├── tools/          # 지도·검색 어댑터와 허용 호출 계약
-└── checkpoints.py  # 체크포인터 연결과 복구·무효화 어댑터
+├── graph/
+│   ├── builder/          # 정보 수집과 복불복의 StateGraph 진입점
+│   ├── common/           # GraphStatus, BaseNode, 정보 수집 상태
+│   ├── node/             # 도구 선택·조회·검증, 게임 라운드 시작·결과 조회
+│   └── tools/            # @tool 등록과 지도·검색 공급자 어댑터
+├── prompts/
+│   └── information.yml   # 정보 수집 도구 선택 프롬프트
+├── routers.py
+├── schemas.py
+└── service.py
 ```
 
-파일은 실제 구현에 필요한 시점에 만든다. 요청·실행의 영속 상태와 식별자 매핑은 `histories`가 저장하고, `agents`는 서비스 계약을 통해 상태 전이를 요청한다. `agents`의 별도 테이블에 같은 상태를 원본으로 중복 저장하지 않는다. API 버전·공통 prefix·도메인 router 등록은 [api](../api/api.md)에서 관리한다. [엔드포인트 초안](../api/endpoint.md)의 대화·추천·실행 API는 `agents/routers.py`에서 정의하고 서비스를 호출한다. 모든 내부 기능에 외부 엔드포인트를 만들지는 않는다.
+노드는 `BaseNode`의 비동기 `__call__`을 통해 실행한다. 공통 로그에는 그래프와 노드 이름, 상태, 소요 시간을 기록한다. 노드를 취소하거나 예외가 발생하면 이를 호출자에게 전달하고 예외 원문과 그래프 입력값은 로그에 싣지 않는다. 프롬프트 YAML은 패키지 리소스로 읽는다. 복불복 노드는 비동기 게임 서비스 계약을 직접 호출하고 라운드 ID로 재개한다. 앱이 정의한 예외는 `core/exceptions.py`에 모은다. [로그 계약](../core/logger.md)
+
+요청·실행의 영속 상태와 식별자 매핑은 `histories`에 저장한다. API 버전·공통 prefix·도메인 router 등록은 [api](../api/api.md)를 따른다.
 
 ## 식별자와 실행 흐름
 

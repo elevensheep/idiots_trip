@@ -5,7 +5,14 @@ import re
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import BeforeValidator, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    SecretStr,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -87,6 +94,14 @@ class Settings(BaseSettings):
     llm_call_timeout_seconds: PositiveSeconds = 30.0
     shutdown_grace_seconds: PositiveSeconds = 5.0
 
+    recommendation_model: (
+        Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None
+    ) = None
+    openai_api_key: SecretStr | None = Field(default=None, repr=False)
+    google_maps_api_key: SecretStr | None = Field(default=None, repr=False)
+    tavily_api_key: SecretStr | None = Field(default=None, repr=False)
+    recommendation_tool_timeout_seconds: Annotated[PositiveSeconds, Field(le=30)] = 8.0
+
     guest_session_ttl_seconds: PositiveCount = 2592000
     invite_ttl_seconds: PositiveCount = 86400
     gps_max_age_seconds: PositiveSeconds = 60
@@ -156,6 +171,14 @@ class Settings(BaseSettings):
         if value is not None and (not value.is_file() or not os.access(value, os.R_OK)):
             raise ValueError("읽을 수 있는 CA 인증서 파일을 지정하세요.")
         return value
+
+    @model_validator(mode="after")
+    def validate_recommendation_settings(self) -> Self:
+        if self.recommendation_model and (
+            self.openai_api_key is None or not self.openai_api_key.get_secret_value().strip()
+        ):
+            raise ValueError("RECOMMENDATION_MODEL을 사용하려면 OPENAI_API_KEY를 설정하세요.")
+        return self
 
     @model_validator(mode="after")
     def validate_database_settings(self) -> Self:
