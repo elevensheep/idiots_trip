@@ -117,7 +117,7 @@ def test_configured_factory_is_used_once_per_slot_and_closed(settings):
 
 def test_recommendation_environment_configures_pool_without_network():
     settings = Settings(
-        _env_file=None, app_env="test", recommendation_model="model", openai_api_key="test-key"
+        _env_file=None, app_env="test", recommendation_model="model", gemini_api_key="test-key"
     )
     application = create_app(settings)
     with TestClient(application) as client:
@@ -140,6 +140,8 @@ def test_health_and_openapi_have_only_implemented_endpoints(settings):
             "/api/v1/health/ready",
             "/api/v1/users/sessions",
             "/api/v1/meetings",
+            "/api/v1/meetings/{meeting_id}/games",
+            "/api/v1/meetings/{meeting_id}/games/{round_id}/submission",
         } <= set(paths)
         assert client.get("/api/v1/trips").status_code == 404
 
@@ -147,7 +149,6 @@ def test_health_and_openapi_have_only_implemented_endpoints(settings):
 def test_domain_router_scaffolds_exist():
     for name in (
         "trips",
-        "games",
         "photos",
         "histories",
     ):

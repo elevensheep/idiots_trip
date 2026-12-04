@@ -24,7 +24,8 @@
 | 사진 파일 저장 | 비공개 S3 또는 S3 API 호환 객체 스토리지 | 파일·썸네일을 보관하고 서버 권한 확인 후 한시적 접근 제공. [S3 서명 URL](https://docs.aws.amazon.com/AmazonS3/latest/userguide/using-presigned-url.html) 사용을 권장하며 실제 제공자·지원 기능은 미정 |
 | DB 마이그레이션 | [Alembic](https://alembic.sqlalchemy.org/en/latest/tutorial.html) | SQLAlchemy 모델과 함께 DB 스키마 변경 이력 관리 |
 | 에이전트 실행 | [LangGraph Python](https://docs.langchain.com/oss/python/langgraph/graph-api) | 확정 선택. `StateGraph`의 상태·노드·엣지·조건 분기를 직접 정의하고 모델 호출·도구 실행·재시도를 단계별 제어 |
-| LLM 클라이언트 관리 | 비동기 SDK 어댑터 + 앱 단위 풀 | 확정 방향. lifespan 생성·종료와 의존성 주입으로 재사용하며 동시 호출·대기·시간 초과를 제한. 풀은 구현, 제공자·SDK·모델은 미정·미연결 |
+| LLM 클라이언트 관리 | Gemini Developer API + 비동기 앱 단위 풀 | 업무 FastAPI의 lifespan이 관리하는 풀에서 모델 호출의 동시성·대기·시간을 제한한다. 모델 이름은 환경에서 지정한다. |
+| 앱 요청 전달 | HTTP 게이트웨이 + Celery + Redis 7.2 | Celery 워커가 앱 요청을 업무 FastAPI로 전달한다. [요청 전달 워커](../../README.md#요청-전달-워커) |
 | 실행 상태 저장 | [langgraph-checkpoint-postgres](https://docs.langchain.com/oss/python/langgraph/add-memory) + psycopg | Supabase PostgreSQL의 별도 체크포인트 스키마. 초기 실행별 비동기 연결, 필요 시 별도 풀 선택. 업무 세션과 구분 |
 | MCP 클라이언트 | [FastMCP Client](https://gofastmcp.com/docs/clients/client) | 범용 MCP 연결이 필요할 때 검토할 권장안. 현재 Google Maps 어댑터는 공식 Streamable HTTP 엔드포인트에 직접 호출 |
 | Google Maps MCP | [Maps Experience agent tools](https://developers.google.com/maps/ai/maps-experience-agent-tools) | Google 공식 MCP 서비스를 우선 검증해 장소·위치·경로 정보를 확보 |
@@ -34,7 +35,7 @@
 | 검증 | [pytest·HTTPX 기반 비동기 API 테스트](https://fastapi.tiangolo.com/advanced/async-tests/) + WebSocket·실제 기기 검증 | 게임·권한·API·동기화를 자동 검증하고 GPS·재접속은 여러 실제 기기에서 확인 |
 | 빌드·운영 | Expo Build(EAS CLI), Docker·Compose, GitHub Actions | [앱 빌드·내부 배포](https://docs.expo.dev/build/introduction/), 백엔드 컨테이너·로컬 DB 실행, CI 검사 |
 
-LLM 제공자와 모델은 아직 정하지 않는다. 한국어 목적 해석, 검색 질의 구성, 근거를 유지한 구조화 출력, 응답 시간·비용을 실제 노드 시나리오로 비교해 선택한다. 모델 이름과 패키지 버전은 프로젝트 생성 시 호환성을 확인해 고정한다.
+추천 LLM 제공자는 Gemini Developer API를 사용한다. 함수 호출을 지원하는 모델을 `RECOMMENDATION_MODEL`로 지정한다. 출시할 모델은 한국어 목적 해석, 근거를 유지한 구조화 출력, 응답 시간·비용을 실제 노드 시나리오에서 검증해 선택한다.
 
 ## 앱과 백엔드 구조
 
@@ -156,7 +157,7 @@ Alembic 환경은 루트 `alembic.ini`·`migrations/`이며 초기 0001_particip
 | 항목 | 현재 상태 | 확인 기준 |
 | --- | --- | --- |
 | 첫 지원 OS와 배포 방식 | 미정 | 테스트 기기·출시 대상, Android·iOS GPS·권한·초대 동작 |
-| LLM 제공자·모델 | 미정 | 한국어 목적 해석·질의 구성·근거 있는 구조화 출력·지연·비용 |
+| LLM 제공자·모델 | Gemini Developer API 사용, 모델은 환경에서 지정 | 한국어 목적 해석·질의 구성·근거 있는 구조화 출력·지연·비용 |
 | Google 공식 MCP·Tavily 실제 적용 | 권장안 | 지역 정보 품질, 자격 증명, 이용 조건과 예산 |
 | 위치 기준과 갱신 정책 | 미정 | 정확도·최신성·수신 실패와 배터리 사용 |
 | 호스팅·DB 운영 | DB는 Supabase 확정, 운영값 미정 | 무료 플랜 실제 한도, session 연결·TLS·리전·호스팅·백업과 복구 |

@@ -13,8 +13,9 @@ logger = get_logger("trip_app.http")
 
 
 class RequestContextMiddleware:
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, *, preserve_response_id: bool = False) -> None:
         self.app = app
+        self.preserve_response_id = preserve_response_id
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -33,10 +34,15 @@ class RequestContextMiddleware:
             if message["type"] == "http.response.start":
                 response_started = True
                 status_code = message["status"]
-                headers = [
-                    (k, v) for k, v in message.get("headers", []) if k.lower() != b"x-request-id"
-                ]
-                message = {**message, "headers": [*headers, (b"x-request-id", request_id.encode())]}
+                headers = message.get("headers", [])
+                if not self.preserve_response_id or not any(
+                    name.lower() == b"x-request-id" for name, _ in headers
+                ):
+                    headers = [(k, v) for k, v in headers if k.lower() != b"x-request-id"]
+                    message = {
+                        **message,
+                        "headers": [*headers, (b"x-request-id", request_id.encode())],
+                    }
             await send(message)
 
         try:

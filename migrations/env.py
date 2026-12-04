@@ -4,7 +4,7 @@ import asyncio
 import logging
 
 from alembic import context
-from sqlalchemy import inspect
+from sqlalchemy import event, inspect
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -60,6 +60,18 @@ async def run_online(settings: Settings) -> None:
         logging_name="trip_app_migration",
         pool_logging_name="trip_app_migration",
     )
+    if settings.migration_db_connection_mode == "session":
+        # 스키마 비교를 위한 dialect 초기화 전에 풀러가 전달하지 않는 설정을 적용한다.
+        @event.listens_for(engine.sync_engine, "connect", insert=True)
+        def configure_pooled_connection(connection, _record):
+            connection.run_async(
+                lambda raw: raw.execute(
+                    "SET search_path TO pg_catalog; "
+                    f"SET statement_timeout = {settings.migration_db_statement_timeout_ms}; "
+                    f"SET lock_timeout = {settings.migration_db_lock_timeout_ms}"
+                )
+            )
+
     try:
         async with engine.connect() as connection:
             exists = await connection.run_sync(

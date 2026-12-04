@@ -12,7 +12,7 @@ from structlog.processors import JSONRenderer
 from structlog.stdlib import BoundLogger, ExtraAdder, ProcessorFormatter, filter_by_level
 from structlog.typing import EventDict
 
-from trip_app.core.config import Settings
+from trip_app.core.config import EnvironmentSettings
 
 request_id_context: ContextVar[str | None] = ContextVar("trip_app_request_id", default=None)
 environment_context: ContextVar[str | None] = ContextVar("trip_app_environment", default=None)
@@ -119,7 +119,7 @@ def _json_formatter(environment: str) -> ProcessorFormatter:
 JsonFormatter = _json_formatter
 
 
-def configure_logging(settings: Settings) -> None:
+def configure_logging(settings: EnvironmentSettings) -> None:
     """앱 logger만 구성하며 root/uvicorn logger의 handler는 변경하지 않는다."""
     logger = logging.getLogger("trip_app")
     owned_handlers = [h for h in logger.handlers if getattr(h, _HANDLER_MARKER, False)]

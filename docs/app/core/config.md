@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 앱 | `APP_ENV`, `LOG_LEVEL` | 환경·로그 수준 허용값 확인 |
 | 업무 DB | 아래 DB 설정 표 | Supabase PostgreSQL 연결·스키마·TLS·시간 제한·앱 풀 정책을 한곳에서 검증 |
-| 추천 모델 | `RECOMMENDATION_MODEL`, `OPENAI_API_KEY` | 도구 호출을 지원하는 OpenAI 모델 이름과 서버 자격 증명. 설정 시 lifespan의 LLM 풀에서 모델 호출 |
+| 추천 모델 | `RECOMMENDATION_MODEL`, `GEMINI_API_KEY` | 업무 FastAPI에서 사용할 함수 호출 지원 Gemini 모델 이름과 Gemini Developer API 키 |
 | LLM 풀 | `LLM_POOL_SIZE`, `LLM_MAX_WAITERS`, `LLM_ACQUIRE_TIMEOUT_SECONDS` | 동시 사용·대기열·대기 시간에 유한한 상한 적용 |
 | LLM 호출 | `LLM_CALL_TIMEOUT_SECONDS`, `LLM_MAX_RETRIES` | 실행 전체 제한 시간 안에서 재시도, 재시도 횟수는 0 이상 |
 | LLM 전송 | `LLM_HTTP_MAX_CONNECTIONS`, `LLM_HTTP_MAX_KEEPALIVE_CONNECTIONS` | SDK가 지원하는 경우만 매핑, 클라이언트 수에 따른 전체 연결 수 계산 |
@@ -17,7 +17,9 @@
 | 지도·검색 | `GOOGLE_MAPS_API_KEY`, `TAVILY_API_KEY`, `RECOMMENDATION_TOOL_TIMEOUT_SECONDS` | 키가 있는 도구를 구성하며 호출 제한은 기본 8초, 최대 30초 |
 | 사진 | 제공자별 URL·자격 증명·업로드 한도 | 후속 구현에서 구체화 |
 
-풀 크기·시간·재시도 기본값은 부하·비용·응답 시간 검증 후 정한다. 추천에 사용할 모델은 `RECOMMENDATION_MODEL`로 지정한다. 모델을 설정하지 않은 로컬 기반 모드에서는 추천 실행이 `tool_failed`로 종료된다. 도구 선택 기준은 [추천 프롬프트](../../../src/trip_app/agents/prompts/information.yml)에 둔다.
+풀 크기·시간·재시도 기본값은 부하·비용·응답 시간 검증 후 정한다. `RECOMMENDATION_MODEL`을 설정할 때는 비어 있지 않은 `GEMINI_API_KEY`가 필요하다. 모델을 설정하지 않은 로컬 기반 모드에서는 추천 실행이 `tool_failed`로 종료된다. 도구 선택 기준은 [추천 프롬프트](../../../src/trip_app/agents/prompts/information.yml)에 둔다.
+
+게이트웨이와 Celery 워커는 별도의 `GatewaySettings`에서 Redis 주소와 전달 제한 시간을 읽는다. 워커는 `API_UPSTREAM_SCHEME`, `API_UPSTREAM_HOST`, `API_UPSTREAM_PORT`로 업무 FastAPI 주소를 조합한다. `API_UPSTREAM_URL`이 설정된 경우 해당 주소가 우선한다. [요청 전달 워커](../../../README.md#요청-전달-워커)
 
 ## Supabase DB 설정
 
@@ -27,7 +29,7 @@ DB 제공자는 **Supabase PostgreSQL**로 확정한다. 연결 주소·비밀·
 
 | 설정명 | 용도·검증 |
 | --- | --- |
-| `DB_ENABLED` | 기본 false는 명시적인 DB 없는 기반 모드. true와 DATABASE_URL을 함께 주며 URL만 설정하면 거절 |
+| `DB_ENABLED` | 업무 API 실행용 `.env.example`은 true. 설정 파일·환경 변수가 없으면 기본 false로 기반 모드를 실행. true와 DATABASE_URL을 함께 설정 |
 | `DATABASE_URL` | Supabase Connect 화면에서 확인한 업무 DB 주소·사용자·비밀번호. SQLAlchemy 비동기 드라이버에 맞게 처리하고 비밀값으로 보관 |
 | `DB_CONNECTION_MODE` | 초기 `session`, 네트워크가 지원하면 `direct`. 호스트·포트·계정과 모드가 맞는지 검증 |
 | `DB_SCHEMA` | 업무 테이블·Alembic 대상 스키마. 식별자를 검증하고 모델·마이그레이션에 같은 값 적용 |
@@ -38,11 +40,11 @@ DB 제공자는 **Supabase PostgreSQL**로 확정한다. 연결 주소·비밀·
 | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` | `queue`일 때만 적용. `DB_MAX_CONCURRENT_CONNECTIONS`·프로젝트 한도와 일치하게 검증 |
 | `DB_POOL_TIMEOUT_SECONDS`, `DB_POOL_RECYCLE_SECONDS`, `DB_POOL_PRE_PING` | `queue`일 때 획득 대기·연결 재생성·상태 확인. `null` 모드에서 적용됐다고 표시하지 않음 |
 | `DB_CONNECT_TIMEOUT_SECONDS`, `DB_COMMAND_TIMEOUT_SECONDS` | 연결 수립·개별 명령 대기 제한. 재사용 없이 연결을 여는 비용과 함께 검증 |
-| `DB_STATEMENT_TIMEOUT_MS`, `DB_LOCK_TIMEOUT_MS` | SQL 실행·잠금 대기 제한. 1~2147483647ms만 허용하고 0 무제한 거절. 연결 기본값과 각 트랜잭션 SET LOCAL로 적용 |
+| `DB_STATEMENT_TIMEOUT_MS`, `DB_LOCK_TIMEOUT_MS` | SQL 실행·잠금 대기 제한. 1~2147483647ms만 허용하고 0 무제한 거절. 각 업무 트랜잭션에서 SET LOCAL로 적용하며, direct 연결에서는 시작 설정으로도 전달 |
 | `DB_ECHO` | SQL 디버그 로그. 항상 false; SQL·바인딩·비밀값 노출을 막기 위해 true 거절 |
 | `MIGRATION_DATABASE_URL`, `MIGRATION_DB_CONNECTION_MODE` | Alembic·DDL 전용 접속과 권한. 직접 연결 우선, 필요한 경우 검증한 session 연결 사용. 요청 처리 계정과 역할 구분 |
 | `MIGRATION_DB_SSL_MODE`, `MIGRATION_DB_SSL_ROOT_CERT` | 마이그레이션 드라이버의 TLS·CA 설정. 운영 접속의 인증서 검증 유지 |
-| `MIGRATION_DB_CONNECT_TIMEOUT_SECONDS`, `MIGRATION_DB_STATEMENT_TIMEOUT_MS`, `MIGRATION_DB_LOCK_TIMEOUT_MS` | DDL 연결·SQL 실행·잠금 대기 제한. 짧은 요청용 제한을 묵시적으로 복사하지 않고 배포 작업 예산으로 검증 |
+| `MIGRATION_DB_CONNECT_TIMEOUT_SECONDS`, `MIGRATION_DB_STATEMENT_TIMEOUT_MS`, `MIGRATION_DB_LOCK_TIMEOUT_MS` | DDL 연결·SQL 실행·잠금 대기 제한. Session pooler에는 SQL 실행·잠금 대기 제한을 연결 직후 SQL로 적용 |
 | `CHECKPOINT_DATABASE_URL`, `CHECKPOINT_DB_CONNECTION_MODE`, `CHECKPOINT_DB_SCHEMA` | psycopg용 체크포인트 연결과 전용 스키마. 초기 `session`, 업무 세션·DDL 대상과 구분 |
 | `CHECKPOINT_DB_SSL_MODE`, `CHECKPOINT_DB_SSL_ROOT_CERT` | 체크포인트 연결의 TLS 정책. 업무용 설정과 같은 환경 정책을 일관되게 적용 |
 | `CHECKPOINT_DB_POOL_ENABLED` | 초기 `false`. 실행 범위의 비동기 연결을 사용·종료하며, 필요 시 별도 psycopg 풀 사용을 선택 |

@@ -11,9 +11,15 @@ from trip_app.core.config import Settings
 from trip_app.core.exceptions import DomainError
 from trip_app.decisions.schemas import DecisionView
 from trip_app.dependencies.auth import Principal
+from trip_app.games.schemas import GameResultSnapshot
 from trip_app.meetings.service import MeetingService
 from trip_app.timeline.repository import TimelineRepository
-from trip_app.timeline.schemas import TimelineCursor, TimelineItem, TimelinePage
+from trip_app.timeline.schemas import (
+    GameResultTimelineItem,
+    TimelineCursor,
+    TimelineItem,
+    TimelinePage,
+)
 
 
 def _decode_cursor(cursor: str, trip_id: UUID) -> TimelineCursor:
@@ -44,16 +50,26 @@ class TimelineService:
             await self.meetings.authorize(trip.meeting_id, principal, lock=True)
             before = _decode_cursor(cursor, trip_id) if cursor is not None else None
             rows = await self.repository.page(trip_id, limit + 1, before)
-            items = [
-                TimelineItem(
-                    id=event.id,
-                    type="decision",
-                    occurred_at=event.occurred_at,
-                    created_at=event.created_at,
-                    decision=DecisionView.model_validate(decision),
-                )
-                for event, decision in rows[:limit]
-            ]
+            items: list[TimelineItem | GameResultTimelineItem] = []
+            for event, decision, game_round in rows[:limit]:
+                item: TimelineItem | GameResultTimelineItem
+                if game_round is not None:
+                    item = GameResultTimelineItem(
+                        id=event.id,
+                        type="game_result",
+                        occurred_at=event.occurred_at,
+                        created_at=event.created_at,
+                        game_result=GameResultSnapshot.model_validate(game_round.result),
+                    )
+                else:
+                    item = TimelineItem(
+                        id=event.id,
+                        type="decision",
+                        occurred_at=event.occurred_at,
+                        created_at=event.created_at,
+                        decision=DecisionView.model_validate(decision),
+                    )
+                items.append(item)
             next_cursor = None
             if len(rows) > limit:
                 last = items[-1]

@@ -4,7 +4,9 @@ import os
 import re
 from pathlib import Path
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 
+import httpx2
 from pydantic import (
     BeforeValidator,
     Field,
@@ -74,8 +76,8 @@ def _database_url(value: SecretStr) -> URL:
     return url.set(drivername="postgresql+asyncpg")
 
 
-class Settings(BaseSettings):
-    """기본값은 로컬 실행을 위한 초기값이다."""
+class EnvironmentSettings(BaseSettings):
+    """업무 API와 HTTP 전달 프로세스의 공통 실행 환경."""
 
     model_config = SettingsConfigDict(
         env_prefix="",
@@ -88,6 +90,92 @@ class Settings(BaseSettings):
 
     app_env: Literal["development", "test", "production"] = "development"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def normalize_log_level(cls, value: object) -> object:
+        return value.upper() if isinstance(value, str) else value
+
+
+class GatewaySettings(EnvironmentSettings):
+    """앱 요청을 Celery를 통해 FastAPI로 전달하는 설정."""
+
+    celery_broker_url: SecretStr = Field(default="redis://127.0.0.1:6379/0", repr=False)
+    celery_result_backend: SecretStr = Field(default="redis://127.0.0.1:6379/1", repr=False)
+    api_upstream_scheme: Literal["http", "https"] = "http"
+    api_upstream_host: str = "127.0.0.1"
+    api_upstream_port: Annotated[int, BeforeValidator(_reject_boolean), Field(ge=1, le=65535)] = (
+        8001
+    )
+    api_upstream_url: str | None = None
+    api_forward_timeout_seconds: PositiveSeconds = 45.0
+
+    @field_validator("api_upstream_host")
+    @classmethod
+    def validate_api_upstream_host(cls, value: str) -> str:
+        if value and not any(char.isspace() or char in "/\\@%?#" for char in value):
+            try:
+                if httpx2.URL(scheme="http", host=value).host:
+                    return value
+            except httpx2.InvalidURL:
+                pass
+        raise ValueError("API_UPSTREAM_HOST에는 호스트 이름이나 IP 주소만 지정하세요.") from None
+
+    @field_validator("api_upstream_url")
+    @classmethod
+    def validate_api_upstream_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        try:
+            url = urlsplit(value)
+            if (
+                url.scheme in {"http", "https"}
+                and url.hostname
+                and url.port != 0
+                and url.username is None
+                and url.path in {"", "/"}
+                and not url.query
+                and not url.fragment
+            ):
+                return value.rstrip("/")
+        except ValueError:
+            pass
+        raise ValueError("API_UPSTREAM_URL에는 FastAPI 서버의 HTTP origin을 지정하세요.") from None
+
+    @property
+    def api_upstream_origin(self) -> httpx2.URL:
+        if self.api_upstream_url is not None:
+            return httpx2.URL(self.api_upstream_url)
+        return httpx2.URL(
+            scheme=self.api_upstream_scheme,
+            host=self.api_upstream_host,
+            port=self.api_upstream_port,
+        )
+
+    @field_validator("celery_broker_url", "celery_result_backend")
+    @classmethod
+    def validate_celery_url(cls, value: SecretStr) -> SecretStr:
+        try:
+            url = urlsplit(value.get_secret_value())
+            if (
+                url.scheme in {"redis", "rediss"}
+                and url.hostname
+                and url.port != 0
+                and not url.query
+                and not url.fragment
+                and (not url.path or re.fullmatch(r"/[0-9]*", url.path))
+            ):
+                return value
+        except ValueError:
+            pass
+        raise ValueError(
+            "Celery에는 query 없는 redis:// 또는 rediss:// URL을 지정하세요."
+        ) from None
+
+
+class Settings(EnvironmentSettings):
+    """업무 FastAPI, 추천 제공자와 데이터베이스 설정."""
+
     llm_pool_size: PositiveCount = 2
     llm_max_waiters: WaitingCount = 8
     llm_acquire_timeout_seconds: PositiveSeconds = 5.0
@@ -97,7 +185,7 @@ class Settings(BaseSettings):
     recommendation_model: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)] | None
     ) = None
-    openai_api_key: SecretStr | None = Field(default=None, repr=False)
+    gemini_api_key: SecretStr | None = Field(default=None, repr=False)
     google_maps_api_key: SecretStr | None = Field(default=None, repr=False)
     tavily_api_key: SecretStr | None = Field(default=None, repr=False)
     recommendation_tool_timeout_seconds: Annotated[PositiveSeconds, Field(le=30)] = 8.0
@@ -137,11 +225,6 @@ class Settings(BaseSettings):
     migration_db_statement_timeout_ms: DatabaseMilliseconds = 120000
     migration_db_lock_timeout_ms: DatabaseMilliseconds = 10000
 
-    @field_validator("log_level", mode="before")
-    @classmethod
-    def normalize_log_level(cls, value: object) -> object:
-        return value.upper() if isinstance(value, str) else value
-
     @field_validator("database_url", "migration_database_url", mode="before")
     @classmethod
     def wrap_secret(cls, value: object) -> object:
@@ -175,9 +258,9 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def validate_recommendation_settings(self) -> Self:
         if self.recommendation_model and (
-            self.openai_api_key is None or not self.openai_api_key.get_secret_value().strip()
+            self.gemini_api_key is None or not self.gemini_api_key.get_secret_value().strip()
         ):
-            raise ValueError("RECOMMENDATION_MODEL을 사용하려면 OPENAI_API_KEY를 설정하세요.")
+            raise ValueError("RECOMMENDATION_MODEL을 사용하려면 GEMINI_API_KEY를 설정하세요.")
         return self
 
     @model_validator(mode="after")

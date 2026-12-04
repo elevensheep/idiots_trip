@@ -8,7 +8,7 @@
 
 핵심 흐름은 **각자 앱에서 GPS 확인 → 모임 생성·접속 → 목적 선택 → 정보 종합 → 각자 게임 참여 → 결과 저장·결정 → 활동·사진 기록 → 다음 결정 / 타임라인 돌아보기**다. 여행 타임라인·사진·게임 결과와 에이전트 히스토리 저장도 확정 요구사항이다. 국내 우선, 후보 수·게임 규칙·초대 방식·모임 기준 위치 정책은 초기 제안이다. 확정된 방향과 구분하고 요구가 바뀌면 관련 기획을 함께 수정한다.
 
-현재는 기획 문서와 루트 `pyproject.toml`·`src/trip_app`의 FastAPI 서버 기반이 있다. 사용자 요청에 따라 **FastAPI·Python 백엔드, Supabase PostgreSQL과 LangGraph 직접 제어를 확정**했다. [기술 스택](../planning/tech-stack.md)에 Expo·SQLAlchemy·Alembic·WebSocket·MCP 클라이언트와 검색 도구의 권장안을 정리했다. FastAPI 기반·설정·JSON 로깅·버전별 router·의존성 주입·비동기 LLM 풀·SQLAlchemy 비동기 DB 기반·Alembic 환경과 테스트를 구현했다. 의존성은 `pyproject.toml`·`uv.lock`, 설치·실행·검증은 [루트 README](../../README.md)를 따른다. DB 기반은 실제 로컬 PostgreSQL로 검증했으며 실제 Supabase 연결은 미검증이다. 게스트 사용자·세션·모임·참여·초대·최소 여행 모델과 API를 구현했다. LangGraph 추천·후보 저장·최종 결정 타임라인과 지도·검색 어댑터를 구현했다. 게임은 스냅샷 계약까지 완성했다. 외부 제공자 실호출, 게임 실행, 사진 저장과 계정 복구는 후속 단계다. 지원 OS·LLM 모델·운영 환경은 미정이다. 작업할 때마다 저장소를 확인하고 실행 안내를 갱신한다.
+**FastAPI·Python 백엔드, Supabase PostgreSQL과 LangGraph 직접 제어**를 사용한다. 서버 기반, 게스트 세션·모임·여행, 추천·후보 저장, 후보 점수 게임, 게임·결정 타임라인과 지도·검색 어댑터를 구현했다. 설치·실행·검증은 [루트 README](../../README.md)를 따르고, 구현 상태는 [백엔드 인수인계](../planning/backend-progress.md)를 확인한다. 로컬 PostgreSQL로 통합 테스트를 실행하며 실제 Supabase와 외부 추천 제공자 연결, 사진 저장과 계정 복구는 후속 단계다.
 
 ## 문서 읽기 순서
 

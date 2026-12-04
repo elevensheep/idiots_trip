@@ -1,19 +1,20 @@
-"""LangChain 모델의 도구 선택을 앱의 비동기 LLM 계약으로 연결한다."""
+"""Gemini의 도구 선택을 앱의 비동기 LLM 계약으로 연결한다."""
 
 from collections.abc import AsyncIterator
 
 import httpx2
+from langchain_core.exceptions import ModelError
 from langchain_core.messages import AIMessage
-from langchain_openai import ChatOpenAI
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 from langsmith import tracing_context
-from openai import OpenAIError
 
 from trip_app.core.client import LLMRequest, LLMResponse, LLMToolCall
 from trip_app.core.exceptions import LLMPoolError
 
 
-class OpenAIChatClient:
-    """LLM 풀의 한 슬롯이 이 모델과 HTTP 전송 자원을 소유한다."""
+class GeminiChatClient:
+    """Celery 작업 안에서 Gemini Developer API 클라이언트를 사용한다."""
 
     def __init__(
         self,
@@ -26,25 +27,20 @@ class OpenAIChatClient:
         self._model_name = model
         self._api_key = api_key
         self._timeout = timeout
-        self._http = httpx2.Client(timeout=timeout, trust_env=False)
-        self._async_http = httpx2.AsyncClient(
-            timeout=timeout,
-            trust_env=False,
-            transport=transport,
-        )
-        self._model: ChatOpenAI | None = None
+        self._transport = transport
+        self._model: ChatGoogleGenerativeAI | None = None
 
-    def _get_model(self) -> ChatOpenAI:
+    def _get_model(self) -> ChatGoogleGenerativeAI:
         if self._model is None:
-            self._model = ChatOpenAI(
+            self._model = ChatGoogleGenerativeAI(
                 model=self._model_name,
                 api_key=self._api_key,
-                base_url="https://api.openai.com/v1",
+                vertexai=False,
+                base_url="https://generativelanguage.googleapis.com",
                 timeout=self._timeout,
-                max_retries=0,
-                use_responses_api=False,
-                http_client=self._http,
-                http_async_client=self._async_http,
+                # 이 SDK 옵션은 최초 호출을 포함한 시도 횟수다.
+                max_retries=1,
+                client_args={"trust_env": False, "transport": self._transport},
             )
         return self._model
 
@@ -56,7 +52,7 @@ class OpenAIChatClient:
                 result = await runnable.ainvoke(
                     [(message.role, message.content) for message in request.messages]
                 )
-        except (OpenAIError, ValueError):
+        except (ChatGoogleGenerativeAIError, ModelError, httpx2.HTTPError, ValueError):
             raise LLMPoolError("추천 모델 호출에 실패했습니다.") from None
         if not isinstance(result, AIMessage) or (
             result.invalid_tool_calls and not result.tool_calls
@@ -79,11 +75,9 @@ class OpenAIChatClient:
                 ):
                     if chunk.text:
                         yield str(chunk.text)
-        except (OpenAIError, ValueError):
+        except (ChatGoogleGenerativeAIError, ModelError, httpx2.HTTPError, ValueError):
             raise LLMPoolError("추천 모델 호출에 실패했습니다.") from None
 
     async def aclose(self) -> None:
-        try:
-            await self._async_http.aclose()
-        finally:
-            self._http.close()
+        if self._model is not None:
+            await self._model.aclose()

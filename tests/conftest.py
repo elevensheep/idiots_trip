@@ -4,13 +4,15 @@ import pytest
 import pytest_asyncio
 
 from trip_app.core.client import LLMClientPool, LLMResponse, LLMToolCall, UnconfiguredLLMClient
-from trip_app.core.config import Settings
+from trip_app.core.config import GatewaySettings, Settings
 
 
 @pytest.fixture(autouse=True)
 def isolated_app_environment(monkeypatch):
-    for name in Settings.model_fields:
-        monkeypatch.delenv(name.upper(), raising=False)
+    for settings in (Settings, GatewaySettings):
+        monkeypatch.setitem(settings.model_config, "env_file", None)
+        for name in settings.model_fields:
+            monkeypatch.delenv(name.upper(), raising=False)
 
 
 @pytest_asyncio.fixture

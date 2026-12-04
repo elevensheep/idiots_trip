@@ -30,9 +30,19 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
+      redis:
+        image: redis:7.2-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
       TEST_POSTGRES_URL: postgresql://postgres@127.0.0.1:5432/trip_app_test
       TEST_POSTGRES_ALLOW_DDL: '1'
+      TEST_REDIS_URL: redis://127.0.0.1:6379/0
     steps:
       - name: Checkout event revision
         # Support both Git object formats and fetch the advertised ref by name.
@@ -61,19 +71,21 @@ jobs:
         run: uv run --locked ruff format --check .
       - name: Verify OpenAPI contract
         run: uv run --locked python scripts/export_openapi.py --check
-      - name: Test against PostgreSQL
+      - name: Test against PostgreSQL and Redis
         run: uv run --locked pytest -q -rs --junitxml=backend-test-results.xml
-      - name: Require executed PostgreSQL integration tests
+      - name: Require executed integration tests
         run: |
           uv run --locked python - <<'PY'
           from xml.etree import ElementTree
           cases = ElementTree.parse("backend-test-results.xml").findall(".//testcase")
           integration = [case for case in cases if ".integration." in case.get("classname", "")]
-          assert integration, "PostgreSQL integration tests were not collected"
+          redis = [case for case in integration if case.get("classname", "").endswith(".test_redis")]
+          assert redis, "Redis integration tests were not collected"
+          assert len(redis) < len(integration), "PostgreSQL integration tests were not collected"
           assert not any(case.find("skipped") is not None for case in integration), (
-              "PostgreSQL integration tests must execute without skips in CI"
+              "Integration tests must execute without skips in CI"
           )
-          print(f"Executed {len(integration)} PostgreSQL integration tests")
+          print(f"Executed {len(integration) - len(redis)} PostgreSQL and {len(redis)} Redis tests")
           PY
       - name: Build source and wheel
         run: uv build

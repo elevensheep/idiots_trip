@@ -13,6 +13,7 @@ class ConfirmDecision(BaseModel):
 
     run_id: UUID
     candidate_id: UUID
+    game_round_id: UUID | None = None
 
 
 class DecisionView(BaseModel):
@@ -23,6 +24,7 @@ class DecisionView(BaseModel):
     trip_id: UUID
     run_id: UUID
     candidate_id: UUID
+    game_round_id: UUID | None
     decided_by: UUID
     purpose: Purpose
     title: str

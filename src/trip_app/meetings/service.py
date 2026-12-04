@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from trip_app.core.config import Settings
 from trip_app.core.exceptions import DomainError
 from trip_app.dependencies.auth import Principal
+from trip_app.games.repository import GameRepository
 from trip_app.meetings.models import Invitation, Meeting, Membership
 from trip_app.meetings.repository import MeetingRepository
 from trip_app.meetings.schemas import (
@@ -70,6 +71,7 @@ class MeetingService:
         self.session = session
         self.settings = settings
         self.repository = MeetingRepository(session)
+        self.games = GameRepository(session)
 
     async def authorize(self, meeting_id: UUID, principal: Principal, *, owner=False, lock=False):
         meeting = await self.repository.meeting(meeting_id, lock=lock)
@@ -201,6 +203,8 @@ class MeetingService:
                 raise DomainError(404, "invite_invalid", "유효한 초대를 확인하세요.")
             validate_location(payload.location, self.settings, now)
             member = await self.repository.membership(meeting.id, principal.user_id)
+            if member is None or not member.active:
+                await self.games.invalidate_open(meeting.id)
             if member is None:
                 member = Membership(
                     meeting_id=meeting.id, user_id=principal.user_id, active=True, joined_at=now
@@ -234,14 +238,14 @@ class MeetingService:
                     409, "meeting_version_conflict", "최신 모임 상태를 다시 확인하세요."
                 )
             if payload.model_fields_set - {"expected_version"}:
-                merged = merge_context(
-                    Context(
-                        purpose=meeting.purpose,
-                        constraints=meeting.constraints,
-                        custom_purpose=meeting.custom_purpose,
-                    ),
-                    payload,
+                current = Context(
+                    purpose=meeting.purpose,
+                    constraints=meeting.constraints,
+                    custom_purpose=meeting.custom_purpose,
                 )
+                merged = merge_context(current, payload)
+                if merged != current:
+                    await self.games.invalidate_open(meeting.id)
                 meeting.purpose = merged.purpose
                 meeting.constraints = merged.constraints
                 meeting.custom_purpose = merged.custom_purpose
@@ -261,6 +265,7 @@ class MeetingService:
                     409, "meeting_owner_cannot_leave", "생성자는 모임을 탈퇴할 수 없습니다."
                 )
             if member.active:
+                await self.games.invalidate_open(meeting_id)
                 member.active = False
                 member.left_at = datetime.now(UTC)
                 meeting.version += 1

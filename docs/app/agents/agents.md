@@ -29,7 +29,7 @@ LangGraph 직접 제어와 비동기 실행은 확정 요구사항이다. 현재
 
 ## 파일 구성
 
-서버는 기능별 진입점으로 그래프를 실행한다. 추천 API가 `RecommendationGraph.run(context)`를 호출한다. 복불복은 `LuckGraph(gateway).run(round_snapshot)`으로 시작한다. 그래프는 게임 서비스에 라운드를 열도록 요청하고 진행 중인 라운드는 `waiting_for_game`을 반환한다. 입력 검증과 결과 집계가 끝나 커밋되면 `resume(round_id)`로 같은 라운드의 결과를 읽는다. 게임 서비스가 권한·규칙·저장을 담당한다. [게임 서비스 계약](../games/games.md#현재-서버-계약)
+추천 API는 `RecommendationGraph.run(context)`를 호출한다. 게임 서비스는 권한·입력·규칙을 검증하고 라운드를 저장한다. `LuckGraph(gateway).run(round_snapshot)`은 저장한 시작 스냅샷을 확인하고, `resume(round_id)`는 조회 시점의 라운드 상태와 확정 결과를 읽는다. 요청의 DB 세션은 게임 서비스에서 관리하고 그래프에는 스냅샷을 전달한다. [게임 서비스 계약](../games/games.md#현재-서버-계약)
 
 두 호출은 `LuckOutcome`에 `round_id`, `status`, `selected_candidate_id`, `winning_candidate_ids`를 담아 반환한다. 단독 승자는 `succeeded`와 선택한 ID를, 동점은 `tied`와 동점 후보 ID 전체를 반환한다. 무효화된 라운드는 `cancelled`를 반환한다. 라운드가 없거나 시작 요청의 스냅샷이 조회된 라운드와 다르면 오류를 반환한다.
 
@@ -78,7 +78,7 @@ agents/
 
 ## 비동기 자원과 의존 관계
 
-노드는 `async def`, 실행은 검증한 `ainvoke`·`astream` 인터페이스를 사용한다. LLM은 [core/client](../core/client.md)의 앱 수명 풀을 주입받아 실제 모델 호출 동안만 사용권을 대여한다. 지도·검색·DB 대기나 그래프 전체 실행 동안 LLM 슬롯을 잡아두지 않는다. 대화 문맥·GPS·프롬프트를 공유 클라이언트에 저장하지 않는다.
+노드는 `async def`, 실행은 검증한 `ainvoke`·`astream` 인터페이스를 사용한다. 추천 그래프는 업무 FastAPI에서 실행한다. 앱 수명 LLM 풀은 Gemini 모델의 도구 선택 결과를 기다리는 동안 슬롯을 대여한다. 그래프는 Google Maps MCP·Tavily 실행 여부, 결과 검증, 종료를 결정하며 지도·검색·DB 대기 동안에는 LLM 슬롯을 반환한다. [요청 전달 워커](../../../README.md#요청-전달-워커) · [LLM 풀](../core/client.md)
 
 같은 대화는 직렬화하고 서로 다른 대화는 자원 한도 안에서 병렬 처리한다. 프로세스 내부 lock만으로 여러 worker 간 순서가 보장된다고 가정하지 않는다. 독립 task는 각각 DB 세션을 사용하며, 응답 후 실행은 요청의 세션·클라이언트 대여 상태를 넘겨받지 않는다. 실행 수명·상태 저장·재시작 복구를 관리하고 단순한 프로세스 내 task를 영속 큐로 취급하지 않는다.
 

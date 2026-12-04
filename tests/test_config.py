@@ -1,12 +1,13 @@
 import pytest
 from pydantic import ValidationError
 
-from trip_app.core.config import Settings
+from trip_app.core.config import GatewaySettings, Settings
 
 
 @pytest.fixture(autouse=True)
 def clean_settings_environment(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setitem(Settings.model_config, "env_file", str(tmp_path / ".env"))
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
 
@@ -90,8 +91,42 @@ def test_unknown_dotenv_values_do_not_become_settings(tmp_path):
 
 
 def test_recommendation_model_requires_nonblank_key_without_leaking_it():
-    with pytest.raises(ValidationError, match="OPENAI_API_KEY"):
-        Settings(recommendation_model="model", openai_api_key=" ")
-    settings = Settings(recommendation_model=" model ", openai_api_key="private-model-key")
+    with pytest.raises(ValidationError, match="GEMINI_API_KEY"):
+        Settings(recommendation_model="model", gemini_api_key=" ")
+    settings = Settings(recommendation_model=" model ", gemini_api_key="private-model-key")
     assert settings.recommendation_model == "model"
     assert "private-model-key" not in repr(settings)
+
+
+def test_gateway_upstream_defaults_and_environment(monkeypatch):
+    assert str(GatewaySettings().api_upstream_origin) == "http://127.0.0.1:8001"
+    monkeypatch.setenv("API_UPSTREAM_SCHEME", "https")
+    monkeypatch.setenv("API_UPSTREAM_HOST", "::1")
+    monkeypatch.setenv("API_UPSTREAM_PORT", "8443")
+    assert str(GatewaySettings().api_upstream_origin) == "https://[::1]:8443"
+
+
+def test_gateway_accepts_existing_full_url_with_priority():
+    settings = GatewaySettings(
+        api_upstream_host="backend",
+        api_upstream_port=8002,
+        api_upstream_url="https://api.example.test:9443/",
+    )
+    assert str(settings.api_upstream_origin) == "https://api.example.test:9443"
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("api_upstream_scheme", "ftp"),
+        ("api_upstream_host", ""),
+        ("api_upstream_host", "backend:8001"),
+        ("api_upstream_host", "http://backend"),
+        ("api_upstream_port", 0),
+        ("api_upstream_port", 65536),
+        ("api_upstream_port", True),
+    ],
+)
+def test_gateway_rejects_invalid_upstream_components(field, value):
+    with pytest.raises(ValidationError, match=field):
+        GatewaySettings(**{field: value})

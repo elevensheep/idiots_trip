@@ -44,7 +44,7 @@ uv build
 
 DB를 지정하지 않은 기본 검증에서는 PostgreSQL 통합 테스트가 미실행 사유를 표시하고 skip한다. 이 결과를 실제 DB 통합 성공으로 보고하지 않는다. CI의 실제 PostgreSQL 검증은 폐기 가능한 로컬 PostgreSQL과 전용 `TEST_POSTGRES_URL`, `TEST_POSTGRES_ALLOW_DDL=1`을 사용한다. SQLite 결과로 대체하지 않는다.
 
-전용 테스트 DB를 준비한 뒤 아래처럼 수행한다. 주소는 [루트 README의 로컬 PostgreSQL 예시](../../README.md#실제-postgresql-통합-검증)에 맞춰 설정한다. 실제 업무·Supabase 접속 URL을 테스트 변수에 복사하지 않는다.
+전용 테스트 DB를 준비한 뒤 아래처럼 수행한다. 주소는 [루트 README의 로컬 PostgreSQL 예시](../../README.md#로컬-postgresql-통합-검증)에 맞춰 설정한다. 실제 업무·Supabase 접속 URL을 테스트 변수에 복사하지 않는다.
 
 ```bash
 TEST_POSTGRES_URL=postgresql://postgres@127.0.0.1:55432/trip_app_test \

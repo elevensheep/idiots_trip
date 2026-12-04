@@ -4,18 +4,22 @@ Python 3.12 이상과 FastAPI를 사용하는 서버 기반이다. 앱 생성·�
 
 ## 설치와 실행
 
-저장소 루트에서 [uv](https://docs.astral.sh/uv/)로 잠금 파일의 의존성을 설치한다.
+업무 API는 로컬에서 서버를 실행할 때도 **Supabase PostgreSQL**을 사용한다. 저장소 루트에서 [uv](https://docs.astral.sh/uv/)로 의존성을 설치하고 설정 파일을 준비한다.
 
 ```bash
 uv sync --locked
-uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8000 --reload --no-access-log
+cp -n .env.example .env
 ```
 
-기본 실행 명령 `uv run --locked trip-app`도 같은 앱을 `127.0.0.1:8000`에서 실행한다. 배포 환경에서는 `--reload`를 제거하고 초기에는 `--workers 1`을 사용한다. 호스팅·실제 Supabase 프로젝트 배포 구성은 아직 없다.
+1. Supabase 대시보드의 **Connect → Session pooler**에서 SQL 연결 정보를 확인한다. `.env`에 `DB_ENABLED=true`와 업무 계정의 `DATABASE_URL`을 설정한다. 기본 연결 설정은 포트 5432, `DB_CONNECTION_MODE=session`, `DB_SSL_MODE=verify-full`, `DB_POOL_MODE=null`이다. [Supabase 연결 안내](https://supabase.com/docs/guides/database/connecting-to-postgres#shared-pooler-session-mode)
+2. 처음 연결하는 프로젝트에는 업무 스키마와 역할을 준비하고 별도 DDL 접속으로 [마이그레이션](#마이그레이션)을 적용한다.
+3. [요청 전달 워커](#요청-전달-워커)에 따라 Redis 7.2, 업무 FastAPI, Celery 워커, 앱 게이트웨이를 실행한다.
+
+앱의 로컬 API 주소는 게이트웨이의 `http://127.0.0.1:8000`이다. 업무 FastAPI는 워커가 접근할 수 있는 주소에 둔다. PostgreSQL 16 컨테이너는 로컬·CI 통합 테스트에서만 사용한다.
 
 - 생존 확인: `GET http://127.0.0.1:8000/api/v1/health/live` → `{"status":"ok"}`
-- 앱 자원 준비 확인: `GET http://127.0.0.1:8000/api/v1/health/ready` → `{"status":"ready","llm":"unconfigured","database":"unconfigured"}`
-- OpenAPI: `http://127.0.0.1:8000/openapi.json`, Swagger UI: `http://127.0.0.1:8000/docs`
+- 앱 자원 준비 확인: `GET http://127.0.0.1:8000/api/v1/health/ready` → `{"status":"ready","llm":"unconfigured","database":"connected"}` (추천 모델 미설정 예시)
+- 업무 API OpenAPI는 `http://127.0.0.1:8001/openapi.json`, Swagger UI는 `http://127.0.0.1:8001/docs`에서 확인한다. 앱에서 사용하는 계약은 [OpenAPI 파일](contracts/openapi.json)과 같다.
 
 `ready`는 LLM 풀 상태와 활성 DB의 실제 `SELECT 1` 성공을 확인한다. `database=unconfigured`는 명시적인 DB 없는 기반 모드이고, `connected`는 이번 검사에서 연결에 성공했다는 뜻이다. DB를 켰다면 시작 시 필수 연결 확인에 실패할 경우 앱이 시작되지 않는다. 실행 중 DB 장애·획득 timeout은 readiness 오류로 반영한다. `llm=configured`는 모델 설정 또는 factory 주입이 완료됐다는 의미다. 추천 모델과 도구의 실호출 여부는 준비 상태 응답에 포함하지 않는다.
 
@@ -39,12 +43,49 @@ uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8000 --reload 
 
 ## 코드와 외부 연동 상태
 
-- `main.py`: `create_app(settings=None, llm_client_factory=None)`와 기본 `app`. lifespan에서 앱별 LLM·DB 생성·연결 확인·종료와 자원 게시를 담당한다. 일부 초기화가 실패해도 준비한 자원을 정리한다.
+- `main.py`: `create_app(settings=None, llm_client_factory=None)`와 기본 `app`. FastAPI lifespan에서 환경 설정을 읽고 Supabase DB 엔진과 LLM 클라이언트 풀을 앱 인스턴스마다 준비한다. DB 연결 확인 후 설정과 공용 자원을 `app.state.resources`에 게시하며, 앱 종료나 시작 실패 시 준비한 자원을 닫는다. DB 세션은 의존성 주입을 통해 요청마다 열고 닫는다.
+- `gateway.py`와 `tasks/http.py`는 앱의 HTTP 요청을 큐에 넣고 워커에서 업무 FastAPI로 전달한다.
 - `api/router.py` → `api/v1/router.py` → `<domain>/routers.py`: `/api/v1` 라우팅. 상태 확인은 `health/routers.py`에서 서비스로 전달한다. users·meetings는 게스트 인증·모임 참여 API를 제공하며 나머지 업무 도메인의 router는 확장 지점이다.
 - `dependencies`: 앱 자원·설정·LLM 풀·서비스 주입. HTTP와 WebSocket에 사용할 수 있는 `HTTPConnection`으로 자원을 찾는다. 테스트에서는 `dependency_overrides`를 사용할 수 있다.
 - `core`: 불변 설정·JSON 로깅·공급자 중립 LLM 계약과 풀. 요청별 입력을 공유 클라이언트에 저장하지 않는다.
 
-추천 모델은 OpenAI 모델 이름과 API 키로 구성할 수 있다. 모델을 설정하지 않은 로컬 실행에는 `UnconfiguredLLMClient`를 사용한다. Supabase PostgreSQL용 연결·세션·마이그레이션 기반은 구현했으며 실제 Supabase 연결은 아직 검증하지 않았다. 게스트 인증·서버 GPS 검증·모임 참여는 구현했다. LangGraph 추천, Google Maps MCP·Tavily 어댑터와 결정 타임라인을 구현했다. 제공자 실호출, 모바일 GPS, 게임 실행, 사진, WebSocket은 후속 단계다.
+추천 모델은 Gemini Developer API의 모델 이름과 API 키로 구성한다. 모델을 설정하지 않은 로컬 실행에는 `UnconfiguredLLMClient`를 사용한다. 게스트 인증·서버 GPS 검증·모임 참여, LangGraph 추천, Google Maps MCP·Tavily 어댑터, 후보 점수 게임과 게임·결정 타임라인을 구현했다. 실제 Supabase 연결, 제공자 실호출, 모바일 GPS, 사진, WebSocket은 후속 단계다.
+
+## 요청 전달 워커
+
+앱 → HTTP 게이트웨이 → Redis 작업 큐 → Celery 워커 → 업무 FastAPI 순서로 요청을 전달한다. 게이트웨이는 `/api/v1/` 요청을 `trip_app.api.request` 작업으로 등록한다. 워커는 설정된 FastAPI 주소에 같은 메서드·경로·쿼리·본문과 인증·멱등성 헤더를 보내고, 게이트웨이는 응답 상태와 본문을 앱에 돌려준다. 업무 FastAPI가 모임·게임·타임라인을 처리하고 추천 과정에서 Gemini Developer API·Google Maps MCP·Tavily를 호출한다.
+
+로컬에서는 각 명령을 별도 터미널에서 실행한다. [Redis 7.2 공식 이미지](https://hub.docker.com/_/redis/tags?name=7.2-alpine)
+
+```bash
+docker run --rm --name trip-app-redis -p 127.0.0.1:6379:6379 redis:7.2-alpine
+```
+
+```bash
+uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8001 --no-access-log
+```
+
+```bash
+uv run --locked celery -A trip_app.tasks.worker:app worker --loglevel=WARNING
+```
+
+```bash
+uv run --locked trip-app
+```
+
+게이트웨이와 워커는 동일한 Redis 주소와 전달 시간 설정을 사용한다. DB와 추천 제공자 설정은 업무 FastAPI에서 읽는다. 작업 메시지에는 앱 인증 헤더와 요청 본문이 포함되므로 Redis는 게이트웨이와 워커가 접근하는 비공개 주소에 둔다. 응답은 조회 후 삭제하고 Redis 결과 키에는 60초 만료를 적용한다. 앱 응답 제한 시간에는 큐 대기가 포함되며, 시간 초과 응답을 받은 요청이 FastAPI에서 이미 실행 중일 수 있다. [Celery Redis 설정](https://docs.celeryq.dev/en/stable/getting-started/backends-and-brokers/redis.html)
+
+| 변수 | 로컬 기본값 |
+| --- | --- |
+| `CELERY_BROKER_URL` | `redis://127.0.0.1:6379/0` |
+| `CELERY_RESULT_BACKEND` | `redis://127.0.0.1:6379/1` |
+| `API_UPSTREAM_SCHEME` | `http` |
+| `API_UPSTREAM_HOST` | `127.0.0.1` |
+| `API_UPSTREAM_PORT` | `8001` |
+| `API_UPSTREAM_URL` | 미설정. 지정하면 위 세 값에 우선 |
+| `API_FORWARD_TIMEOUT_SECONDS` | `45` |
+
+워커는 시작할 때 이 설정을 읽고 모든 업무 API 요청에 같은 대상 주소를 사용한다. 예를 들어 업무 FastAPI가 컨테이너 서비스 `backend`의 포트 8001에서 실행된다면 워커에 `API_UPSTREAM_HOST=backend`와 `API_UPSTREAM_PORT=8001`을 지정한다. Redis에 TLS를 사용하면 주소에 `rediss://`를 지정한다. 로컬 통합 검사는 `TEST_REDIS_URL=redis://127.0.0.1:6379/0 uv run --locked pytest -q tests/integration/test_redis.py`로 실행한다.
 
 ## LLM 어댑터 교체
 
@@ -87,7 +128,7 @@ uv build
 
 ## 업무 DB 연결과 세션
 
-`.env.example`의 기본은 `DB_ENABLED=false`다. 이 모드에서도 기존 health·LLM 기반을 실행할 수 있지만 DB 의존성을 사용하는 기능은 `503 database_not_configured`를 반환한다. DB를 사용하려면 `DB_ENABLED=true`와 `DATABASE_URL`을 함께 설정한다. URL만 주거나 활성화 후 URL을 빠뜨리면 시작 시 거절한다.
+`.env.example`은 업무 API 실행용이므로 `DB_ENABLED=true`를 설정한다. `DATABASE_URL`을 함께 제공해야 서버가 시작된다. 설정 파일과 DB 환경 변수를 생략한 서버는 `DB_ENABLED=false`로 시작하며 health·LLM 기반만 실행할 수 있다. 이 모드에서 DB 의존성을 사용하는 기능은 `503 database_not_configured`를 반환한다.
 
 실제 주소·계정·비밀번호는 Supabase Connect 화면과 배포 비밀에서 받는다. 초기 `DB_CONNECTION_MODE=session`, `DB_POOL_MODE=null`은 공유 풀러의 session 접속과 SQLAlchemy `NullPool`을 뜻한다. direct URL이면 모드도 `direct`로 바꾼다. `postgres://`, `postgresql://`, `postgresql+asyncpg://`를 받아 asyncpg로 정규화한다. URL query는 거절하며 TLS·timeout은 별도 설정을 사용한다. 비밀번호 특수문자는 URL 인코딩한다. 알려진 Supabase endpoint의 모드·포트·계정을 교차 검증하고 transaction 모드와 6543 포트를 거절한다. 일반 호스트의 서버 측 실제 모드는 배포 담당자가 확인해야 한다.
 
@@ -135,7 +176,7 @@ uv run --locked alembic check
 
 `current`·`check`·자동 생성도 DB 접속이 필요하다. `upgrade`는 DDL을 적용하므로 배포 단계에서만 명시적으로 실행한다. 자동 생성은 등록된 업무 테이블만 비교하며 미등록 기존 테이블이나 Supabase 관리 스키마를 삭제 대상으로 만들지 않는다. 도메인 모델을 추가하면 `migrations/support.py`에 명시적으로 import하고 revision의 스키마와 권한 영향을 검토한다. 테이블 제거는 명시적 revision으로 작성한다. 스키마 변경은 데이터 이관을 대신하지 않는다. 자세한 절차는 [마이그레이션 안내](migrations/README.md)를 따른다.
 
-## 실제 PostgreSQL 통합 검증
+## 로컬 PostgreSQL 통합 검증
 
 테스트 더블로는 실제 SQL·격리·트랜잭션을 검증하지 않는다. PostgreSQL 테스트는 `TEST_POSTGRES_URL`과 `TEST_POSTGRES_ALLOW_DDL=1`을 모두 지정할 때만 실행하며 loopback 주소만 허용한다. 실행마다 무작위 전용 스키마·probe 테이블을 만들고 정리한다. **기존 업무 DB나 Supabase 자격 증명을 이 테스트에 사용하지 않는다.** 아래는 폐기 가능한 로컬 테스트 DB 예시이며 Supabase 주소·자격 증명이 아니다.
 
@@ -175,17 +216,19 @@ docker stop trip-app-postgres-test
 
 ## 추천·최종 결정·타임라인
 
-먼저 전용 마이그레이션 환경 변수로 `uv run --locked alembic upgrade head --sql`을 검토하고, 해당 업무 스키마에 `uv run --locked alembic upgrade head`를 적용한다. 새 revision은 `0002_recommendation_decisions`이다.
+먼저 전용 마이그레이션 환경 변수로 `uv run --locked alembic upgrade head --sql`을 검토하고, 해당 업무 스키마에 `uv run --locked alembic upgrade head`를 적용한다. 최신 revision `0003_game_rounds`는 게임 라운드·제출과 타임라인·결정의 원본 참조를 추가한다.
 
 | 환경 변수 | 기본값 | 용도 |
 | --- | --- | --- |
-| `RECOMMENDATION_MODEL` | 미설정 | 도구 호출을 지원하는 OpenAI 모델 이름 |
-| `OPENAI_API_KEY` | 미설정 | 추천 모델의 서버 자격 증명 |
+| `RECOMMENDATION_MODEL` | 미설정 | 함수 호출을 지원하는 Gemini 모델 이름 |
+| `GEMINI_API_KEY` | 미설정 | Gemini Developer API의 서버 자격 증명 |
 | `TAVILY_API_KEY` | 미설정 | 서버의 웹 검색 자격 증명 |
 | `GOOGLE_MAPS_API_KEY` | 미설정 | 서버의 Google Maps MCP 자격 증명 |
 | `RECOMMENDATION_TOOL_TIMEOUT_SECONDS` | `8` | 모델 도구 선택 단계와 각 조회 도구의 호출 제한. 0초 초과, 최대 30초 |
 
-모델 이름과 API 키를 설정하고 사용할 도구의 키를 환경에 주입한다. 도구 선택 기준은 [추천 프롬프트](src/trip_app/agents/prompts/information.yml)에서 수정한다. 모델은 `bind_tools()`로 등록된 `search_maps`·`search_web` 중 필요한 도구를 선택한다. 모델에는 모임의 목적과 입력 제약을 전달하고, 좌표는 서버가 도구 실행 시 적용한다.
+업무 FastAPI의 환경에 `RECOMMENDATION_MODEL`, `GEMINI_API_KEY`와 사용할 도구의 키를 설정한다. 모델 이름은 함수 호출을 지원하는 Gemini 모델을 직접 지정한다. [Gemini 모델 목록](https://ai.google.dev/gemini-api/docs/models) · [Gemini API 키 안내](https://ai.google.dev/gemini-api/docs/api-key)
+
+모델은 `bind_tools()`로 등록된 `search_maps`·`search_web` 중 필요한 도구를 선택한다. 모델에는 모임의 목적과 입력 제약을 전달하고, 좌표는 서버가 도구 실행 시 적용한다. 도구 선택 기준은 [추천 프롬프트](src/trip_app/agents/prompts/information.yml)에서 수정한다.
 
 1. 현재 GPS가 유효한 모임 참여자가 `POST /api/v1/meetings/{meeting_id}/recommendations`에 새 UUID `Idempotency-Key`를 보낸다. 모임의 현재 목적·제약과 생성 시 고정한 기준 위치를 사용한다.
 2. `GET /api/v1/meetings/{meeting_id}/recommendations/{run_id}`로 저장된 결과를 조회한다. 같은 요청 키는 같은 실행을 반환한다. `insufficient_candidates`는 저장할 후보가 부족한 상태이며 `tool_failed`는 모델 미설정·실패, 도구 실패, 실행 만료 등에 사용한다. 모임 버전이나 요청자의 GPS 유효성이 바뀌면 완료 시 `stale`을 반환한다.
@@ -194,4 +237,4 @@ docker stop trip-app-postgres-test
 
 후보는 원문 링크가 있는 웹 검색 페이지다. 위치·영업·가격·제약 충족 여부는 선택 전에 원문에서 확인한다. Maps 미리보기는 첫 실행 응답에만 포함한다. 사용 화면이 생기면 미리보기 바로 뒤에 원본 링크와 Google Maps 출처를 표시한다. 검색에는 기준 좌표를 소수점 두 자리로 줄여 보내고, Maps에는 기준 좌표를 전달한다. 목적과 입력 제약은 각 도구의 질의에 사용한다. [Google Maps 이용 조건](https://cloud.google.com/maps-platform/terms/maps-service-terms)
 
-복불복 그래프는 `LuckGraph(gateway).run(round_snapshot)`으로 게임 라운드를 열고, 진행 중이면 `waiting_for_game`을 반환한다. 참가자 입력을 집계한 결과가 커밋된 뒤 `resume(round_id)`를 호출하면 게임 서비스가 확정한 승자 또는 동점 후보를 반환한다. 게임별 규칙·제출 API·DB 저장과 결과 타임라인 기록은 후속 단계다. [게임 서비스 계약](docs/app/games/games.md#현재-서버-계약) · [백엔드 검증 가이드](docs/guides/backend-validation.md)
+추천을 받은 모임 생성자가 라운드를 열면 각 참여자가 본인 점수나 불참을 제출한다. 서버는 마지막 입력을 처리하면서 결과와 게임 타임라인을 함께 저장하고, 복불복 그래프는 저장된 스냅샷에서 승자나 동점 후보를 반환한다. [게임 API](docs/app/games/games.md#현재-서버-계약) · [백엔드 검증 가이드](docs/guides/backend-validation.md)
