@@ -137,10 +137,7 @@ def test_domain_router_scaffolds_exist():
     for name in (
         "trips",
         "games",
-        "decisions",
-        "timeline",
         "photos",
-        "agents",
         "histories",
     ):
         domain = importlib.import_module(f"trip_app.{name}.routers")

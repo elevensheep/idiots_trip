@@ -87,6 +87,10 @@ class Settings(BaseSettings):
     llm_call_timeout_seconds: PositiveSeconds = 30.0
     shutdown_grace_seconds: PositiveSeconds = 5.0
 
+    google_maps_api_key: SecretStr | None = Field(default=None, repr=False)
+    tavily_api_key: SecretStr | None = Field(default=None, repr=False)
+    recommendation_tool_timeout_seconds: Annotated[PositiveSeconds, Field(le=30)] = 8.0
+
     guest_session_ttl_seconds: PositiveCount = 2592000
     invite_ttl_seconds: PositiveCount = 86400
     gps_max_age_seconds: PositiveSeconds = 60

@@ -6,7 +6,10 @@ from typing import Any
 from sqlalchemy import MetaData
 
 from trip_app.core.models import APP_SCHEMA_TOKEN, Base
+from trip_app.decisions import models as decision_models  # noqa: F401
+from trip_app.histories import models as history_models  # noqa: F401
 from trip_app.meetings import models as meeting_models  # noqa: F401
+from trip_app.timeline import models as timeline_models  # noqa: F401
 from trip_app.trips import models as trip_models  # noqa: F401
 from trip_app.users import models as user_models  # noqa: F401
 

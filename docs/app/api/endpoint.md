@@ -1,6 +1,6 @@
 # Endpoint 설계
 
-이 문서는 앱과 FastAPI 백엔드 사이의 핵심 REST·WebSocket 계약 초안이며, 모든 MVP 동작의 API 목록이 확정된 명세는 아니다. **게스트 인증과 모임·참여 API는 구현했고 나머지 업무 endpoint는 설계안이다.** 상태 확인은 `GET /api/v1/health/live`와 `GET /api/v1/health/ready`이며 [실행 안내](../../../README.md)에서 준비 상태의 의미를 구분한다. 경로·상태 이름·필드와 세부 권한은 구현할 때 스키마로 확정하고 문서와 함께 갱신한다. 표에 없는 요구사항도 MVP 범위에서 제외된 것으로 해석하지 않는다.
+이 문서는 앱과 FastAPI 백엔드 사이의 핵심 REST·WebSocket 계약 초안이며, 모든 MVP 동작의 API 목록이 확정된 명세는 아니다. **게스트 인증, 모임·참여, 추천, 최종 결정과 결정 타임라인을 구현했다.** 상태 확인은 `GET /api/v1/health/live`와 `GET /api/v1/health/ready`이며 [실행 안내](../../../README.md)에서 준비 상태의 의미를 구분한다. 경로·상태 이름·필드와 세부 권한은 구현할 때 스키마로 확정하고 문서와 함께 갱신한다. 표에 없는 요구사항도 MVP 범위에서 제외된 것으로 해석하지 않는다.
 
 라우팅과 책임 분리는 [API 구조](./api.md)를 따른다. 공통 prefix는 `/api/v1`을 제안하며 아래 표에서는 생략한다. 서버 발급 게스트 Bearer 세션을 사용한다. 계정 로그인·계정 연결·세션 상실 후 복구는 아직 구현하지 않았다.
 
@@ -44,7 +44,7 @@
 
 모임 응답은 id·trip_id·owner_id·purpose·constraints·custom_purpose·version·base_location·members·my_location을 포함한다. members에는 user_id·display_name·active·gps_ready만 제공하며 타인의 정밀 GPS는 공개하지 않는다. GPS 유효성은 조회 시에도 계산한다. 인증 실패 401, 권한 실패 403, 유효하지 않은 초대 404, 상태·키 충돌 409, 입력·위치 검증 실패 422를 기존 오류 envelope로 반환한다.
 
-아래 표는 구현된 경로 외에 후속 API도 포함한다. PATCH /users/me, 여행 열람·기록·게임·대화·사진·WebSocket은 미구현이다.
+아래 표는 구현된 경로와 후속 API 설계를 함께 담는다. 서버 스키마와 오류 계약은 [OpenAPI JSON](../../../contracts/openapi.json)을 따른다.
 
 ## 사용자·모임·위치
 
@@ -63,6 +63,8 @@
 
 ## 대화·에이전트 실행·추천
 
+현재 추천 시작과 조회는 모임에 직접 연결된다. 시작은 UUID `Idempotency-Key`와 유효한 요청자 GPS가 필요하고 `201`을 반환한다. 여기에 포함된 지도 미리보기는 최초 응답에서만 제공한다. 대화, 별도 실행 상태·취소, 추천 반응은 후속 계약이다.
+
 | 메서드 | 경로 | 역할 |
 | --- | --- | --- |
 | `GET` | `/meetings/{meeting_id}/conversations` | 접근 가능한 대화 목록 조회. 초기에는 모임별 공유 대화 하나를 기본안으로 둠 |
@@ -70,7 +72,8 @@
 | `POST` | `/meetings/{meeting_id}/conversations/{conversation_id}/messages` | 사용자 메시지 저장·추천/추가 질문 실행 접수, `202` 반환 |
 | `GET` | `/meetings/{meeting_id}/runs/{run_id}` | 실행의 대기·진행·성공·실패·취소와 공개 결과 조회 |
 | `POST` | `/meetings/{meeting_id}/runs/{run_id}/cancel` | 권한 있는 요청의 취소 접수. 이미 완료된 실행과 구분 |
-| `GET` | `/meetings/{meeting_id}/recommendations/{recommendation_id}` | 당시 후보 순서·목적·근거·확인 시점 스냅샷 조회 |
+| `POST` | `/meetings/{meeting_id}/recommendations` | 모임 목적과 기준 위치로 추천 실행 및 저장 |
+| `GET` | `/meetings/{meeting_id}/recommendations/{run_id}` | 후보 순서·목적·근거·확인 시점 스냅샷 조회 |
 | `POST` | `/meetings/{meeting_id}/recommendations/{recommendation_id}/reactions` | 수용·거절·교체 요청 등 작성자의 실제 반응 기록 |
 
 메시지 접수 응답은 `request_id`, `message_id`, `run_id`, 상태 조회 경로를 포함하는 안이다. `202`는 요청이 저장·접수되었다는 뜻이며 추천 완료를 뜻하지 않는다. 상태를 저장한 뒤 실행하고, 서버 재시작 뒤 조회·복구할 수 있어야 한다. 일반 후속 메시지는 대화 순서대로 실행하고 목적 변경·명시적 취소는 진행 중 실행의 공개 여부에 반영한다.
@@ -88,8 +91,8 @@
 | `POST` | `/meetings/{meeting_id}/games/{game_id}/rounds` | 재게임·동점 추가 라운드 생성, 이전 결과 보존 |
 | `POST` | `/meetings/{meeting_id}/games/{game_id}/rounds/{round_id}/submissions` | 인증된 본인의 실제 게임 입력 제출 |
 | `GET` | `/meetings/{meeting_id}/games/{game_id}/rounds/{round_id}/result` | 서버 집계 결과와 연결된 타임라인 기록 조회 |
-| `POST` | `/meetings/{meeting_id}/decisions` | 게임 결과와 구분된 일행의 최종 선택 저장 |
-| `GET` | `/meetings/{meeting_id}/decisions/{decision_id}` | 결정과 관련 추천·게임·기록 연결 조회 |
+| `POST` | `/meetings/{meeting_id}/decisions` | 모임 생성자가 기사·장소 원문을 확인한 뒤 `{run_id, candidate_id}`로 선택 확정 |
+| `GET` | `/meetings/{meeting_id}/decisions/{decision_id}` | 활성 참여자가 확정된 결정과 원본 추천 후보 참조 조회 |
 
 서비스가 라운드 마감·실제 제출을 확인하고 결과와 타임라인을 중복 없이 저장한다. 앱이 임의 승자·점수·참여자 수를 제출해 결과를 확정하는 endpoint는 두지 않는다. 제출 공개 시점·수정 허용 여부·게임 진행 권한은 [게임 도메인](../games/games.md), 결정 변경 계약은 [결정 도메인](../decisions/decisions.md)에서 구체화한다.
 
@@ -98,7 +101,7 @@
 | 메서드 | 경로 | 역할 |
 | --- | --- | --- |
 | `GET` | `/trips` | 접근 가능한 현재·과거 여행 목록 조회 |
-| `GET` | `/trips/{trip_id}/timeline` | 날짜·종류·사진 여부 필터와 cursor로 기록 조회 |
+| `GET` | `/trips/{trip_id}/timeline` | 활성 참여자가 최종 결정 기록을 `cursor`와 `limit`으로 조회 |
 | `POST` | `/trips/{trip_id}/events` | 실제 활동·자유 기록 생성 |
 | `GET` | `/trips/{trip_id}/events/{event_id}` | 기록 상세·게임·결정·사진 연결 조회 |
 | `PATCH` | `/trips/{trip_id}/events/{event_id}` | 권한 있는 활동·자유 기록의 시각·메모 수정 |

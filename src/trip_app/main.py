@@ -8,6 +8,8 @@ from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse
 
+from trip_app.agents.graph import RecommendationGraph
+from trip_app.agents.providers import GoogleMapsLookup, TavilySearch
 from trip_app.api.errors import error_response
 from trip_app.api.middleware import RequestContextMiddleware
 from trip_app.api.router import router
@@ -72,10 +74,30 @@ async def _pool_error_handler(request: Request, exc: LLMPoolError) -> JSONRespon
     return error_response(status, code, message)
 
 
+def _build_recommendation_graph(settings: Settings) -> RecommendationGraph:
+    maps_key = settings.google_maps_api_key
+    search_key = settings.tavily_api_key
+    timeout = settings.recommendation_tool_timeout_seconds
+    return RecommendationGraph(
+        maps=(
+            GoogleMapsLookup(maps_key.get_secret_value(), timeout_seconds=timeout)
+            if maps_key and maps_key.get_secret_value().strip()
+            else None
+        ),
+        search=(
+            TavilySearch(search_key.get_secret_value(), timeout_seconds=timeout)
+            if search_key and search_key.get_secret_value().strip()
+            else None
+        ),
+        tool_timeout=timeout,
+    )
+
+
 def create_app(
     settings: Settings | None = None,
     *,
     llm_client_factory: LLMClientFactory | None = None,
+    recommendation_graph: RecommendationGraph | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(application: FastAPI):
@@ -105,6 +127,11 @@ def create_app(
                     llm_pool=pool,
                     llm_configured=llm_client_factory is not None,
                     database=database,
+                    recommendation_graph=(
+                        recommendation_graph
+                        if recommendation_graph is not None
+                        else _build_recommendation_graph(configuration)
+                    ),
                 )
                 logger.info("app.started")
                 try:

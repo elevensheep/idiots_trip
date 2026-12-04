@@ -1,6 +1,6 @@
 # config: 환경 설정
 
-`src/trip_app/core/config.py`는 환경별 설정을 읽고 검증해 불변에 가까운 설정 객체를 제공한다. Pydantic Settings를 도입했다. 앱·LLM 풀과 아래 업무 DB·마이그레이션 설정을 적용했으며 [실행 안내](../../../README.md#환경-설정)에 초기값과 검증 규칙을 정리했다. 환경 변수·선택적 `.env`를 앱 시작 시 검증하고 불변 객체를 주입한다. 제공자·그래프·전송·재시도·체크포인트 설정은 후속 구현 계약이며 아직 읽지 않는다. DB 설정의 초기값·실행법은 [업무 DB 실행 안내](../../../README.md#업무-db-연결과-세션)에 정리했다.
+`src/trip_app/core/config.py`는 환경별 설정을 읽고 검증해 불변에 가까운 설정 객체를 제공한다. Pydantic Settings를 도입했다. 앱·LLM 풀과 아래 업무 DB·마이그레이션 설정을 적용했으며 [실행 안내](../../../README.md#환경-설정)에 초기값과 검증 규칙을 정리했다. 환경 변수·선택적 `.env`를 앱 시작 시 검증하고 불변 객체를 주입한다. 지도·검색 자격 증명과 호출 시간 제한도 적용한다. LLM 제공자·전송·재시도 및 체크포인트 설정은 후속 계약이다. DB 설정의 초기값·실행법은 [업무 DB 실행 안내](../../../README.md#업무-db-연결과-세션)에 정리했다.
 
 ## 설정 항목
 
@@ -14,7 +14,8 @@
 | LLM 전송 | `LLM_HTTP_MAX_CONNECTIONS`, `LLM_HTTP_MAX_KEEPALIVE_CONNECTIONS` | SDK가 지원하는 경우만 매핑, 클라이언트 수에 따른 전체 연결 수 계산 |
 | 그래프 | `AGENT_RUN_TIMEOUT_SECONDS`, `AGENT_MAX_STEPS` | 무한 반복·장기 점유 방지 |
 | 종료 | `SHUTDOWN_GRACE_SECONDS` | 진행 작업 정리 후 자원 해제까지의 유한한 대기 |
-| 지도·검색·사진 | 제공자별 URL·자격 증명·업로드 한도 | 실제 제공자 결정 후 구체화 |
+| 지도·검색 | `GOOGLE_MAPS_API_KEY`, `TAVILY_API_KEY`, `RECOMMENDATION_TOOL_TIMEOUT_SECONDS` | 키가 있는 도구를 구성하며 호출 제한은 기본 8초, 최대 30초 |
+| 사진 | 제공자별 URL·자격 증명·업로드 한도 | 후속 구현에서 구체화 |
 
 풀 크기·시간·재시도 기본값은 부하·비용·응답 시간 검증 후 정한다. Codex의 개발용 모델 설정을 앱의 `LLM_MODEL`로 자동 사용하지 않는다.
 

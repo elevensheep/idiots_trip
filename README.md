@@ -17,7 +17,7 @@ uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8000 --reload 
 - 앱 자원 준비 확인: `GET http://127.0.0.1:8000/api/v1/health/ready` → `{"status":"ready","llm":"unconfigured","database":"unconfigured"}`
 - OpenAPI: `http://127.0.0.1:8000/openapi.json`, Swagger UI: `http://127.0.0.1:8000/docs`
 
-`ready`는 LLM 풀 상태와 활성 DB의 실제 `SELECT 1` 성공을 확인한다. `database=unconfigured`는 명시적인 DB 없는 기반 모드이고, `connected`는 이번 검사에서 연결에 성공했다는 뜻이다. DB를 켰다면 시작 시 필수 연결 확인에 실패할 경우 앱이 시작되지 않는다. 실행 중 DB 장애·획득 timeout은 readiness 오류로 반영한다. `llm=configured`는 factory 주입 여부이며 외부 모델 연결 성공을 보장하지 않는다. 실제 추천 API는 아직 없다.
+`ready`는 LLM 풀 상태와 활성 DB의 실제 `SELECT 1` 성공을 확인한다. `database=unconfigured`는 명시적인 DB 없는 기반 모드이고, `connected`는 이번 검사에서 연결에 성공했다는 뜻이다. DB를 켰다면 시작 시 필수 연결 확인에 실패할 경우 앱이 시작되지 않는다. 실행 중 DB 장애·획득 timeout은 readiness 오류로 반영한다. `llm=configured`는 factory 주입 여부이며 외부 모델 연결 성공을 보장하지 않는다. 추천 도구의 실호출 여부는 준비 상태 응답에 포함하지 않는다.
 
 `--no-access-log`는 Uvicorn 기본 접근 로그의 원시 URL·query 기록을 끈다. 앱의 JSON 접근 로그는 라우트 템플릿·메서드·상태·처리 시간·서버 생성 요청 ID만 기록한다. Uvicorn 자체 시작·종료 로그는 별도 형식이다.
 
@@ -35,7 +35,7 @@ uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8000 --reload 
 | `LLM_CALL_TIMEOUT_SECONDS` | `30` | 한 호출·스트림 소비 전체의 제한, 유한 양수 |
 | `SHUTDOWN_GRACE_SECONDS` | `5` | 종료 정리 단계의 유한 대기, 유한 양수 |
 
-수치는 실행 가능한 로컬 초기값이며 운영 부하·제공자 예산 검증값이 아니다. DB 설정은 아래에서 설명한다. 제공자·모델·API 키 설정과 그래프 실행 제한은 아직 읽지 않는다. `.env`의 미지원 값은 무시되며, 환경 변수에 키를 넣는 것만으로 외부 연결이 활성화되지 않는다.
+수치는 실행 가능한 로컬 초기값이며 운영 부하·제공자 예산 검증값이 아니다. DB 설정은 아래에서 설명한다. LLM 제공자와 모델은 factory로 주입한다. 추천 도구 키와 호출 시간 제한은 아래에서 설명한다.
 
 ## 코드와 외부 연동 상태
 
@@ -44,7 +44,7 @@ uv run --locked uvicorn trip_app.main:app --host 127.0.0.1 --port 8000 --reload 
 - `dependencies`: 앱 자원·설정·LLM 풀·서비스 주입. HTTP와 WebSocket에 사용할 수 있는 `HTTPConnection`으로 자원을 찾는다. 테스트에서는 `dependency_overrides`를 사용할 수 있다.
 - `core`: 불변 설정·JSON 로깅·공급자 중립 LLM 계약과 풀. 요청별 입력을 공유 클라이언트에 저장하지 않는다.
 
-LLM 제공자·SDK·모델은 미정이다. 기본 `UnconfiguredLLMClient`는 네트워크를 사용하지 않고 호출하면 `LLMNotConfiguredError`를 발생시킨다. 테스트의 가짜 클라이언트는 테스트 코드 안에만 있다. Supabase PostgreSQL용 연결·세션·마이그레이션 기반은 구현했으며 실제 Supabase 연결은 아직 검증하지 않았다. 게스트 인증·서버 GPS 검증·모임 참여는 구현했다. LangGraph·Google Maps MCP·검색·모바일 GPS 획득·게임·기록·사진·WebSocket은 아직 연동하지 않았다.
+LLM 제공자·SDK·모델은 미정이다. 기본 `UnconfiguredLLMClient`는 네트워크를 사용하지 않고 호출하면 `LLMNotConfiguredError`를 발생시킨다. 테스트의 가짜 클라이언트는 테스트 코드 안에만 있다. Supabase PostgreSQL용 연결·세션·마이그레이션 기반은 구현했으며 실제 Supabase 연결은 아직 검증하지 않았다. 게스트 인증·서버 GPS 검증·모임 참여는 구현했다. LangGraph 추천, Google Maps MCP·Tavily 어댑터와 결정 타임라인을 구현했다. 제공자 실호출, 모바일 GPS, 게임 실행, 사진, WebSocket은 후속 단계다.
 
 ## LLM 어댑터 교체
 
@@ -170,3 +170,22 @@ docker stop trip-app-postgres-test
 `tests/integration/test_participation.py`는 기존 TEST_POSTGRES_URL·TEST_POSTGRES_ALLOW_DDL=1 opt-in을 사용한다. 격리된 실제 PostgreSQL에 무작위 스키마를 만들고 Alembic 적용·되돌리기·재적용, 실제 HTTP 인증·모임 원자성·중복 요청·권한·GPS·초대·탈퇴를 검증한다. loopback 주소만 허용하고 실제 Supabase에 DDL을 적용하지 않는다.
 
 목적·조건 PATCH는 생략한 필드를 유지하고 constraints/custom_purpose의 명시적 null은 값을 지운다. purpose=null은 거절하며 기존 값과 합친 최종 목적을 검증한다. expected_version만 보낸 빈 변경은 버전을 증가시키지 않는다. 직접 입력 목적에는 1~100자의 custom_purpose가 필요하다.
+
+## 추천·최종 결정·타임라인
+
+먼저 전용 마이그레이션 환경 변수로 `uv run --locked alembic upgrade head --sql`을 검토하고, 해당 업무 스키마에 `uv run --locked alembic upgrade head`를 적용한다. 새 revision은 `0002_recommendation_decisions`이다.
+
+| 환경 변수 | 기본값 | 용도 |
+| --- | --- | --- |
+| `TAVILY_API_KEY` | 미설정 | 서버의 웹 검색 자격 증명 |
+| `GOOGLE_MAPS_API_KEY` | 미설정 | 서버의 Google Maps MCP 자격 증명 |
+| `RECOMMENDATION_TOOL_TIMEOUT_SECONDS` | `8` | 도구별 호출 제한. 0초 초과, 최대 30초 |
+
+1. 현재 GPS가 유효한 모임 참여자가 `POST /api/v1/meetings/{meeting_id}/recommendations`에 새 UUID `Idempotency-Key`를 보낸다. 모임의 현재 목적·제약과 생성 시 고정한 기준 위치를 사용한다.
+2. `GET /api/v1/meetings/{meeting_id}/recommendations/{run_id}`로 저장된 결과를 조회한다. 같은 요청 키는 같은 실행을 반환한다. `insufficient_candidates`는 저장 가능한 검색 결과가 부족한 상태이며 `tool_failed`는 검색 도구 미설정·실패·실행 만료 등이다. 모임 버전이나 요청자의 GPS 유효성이 바뀌면 완료 시 `stale`을 반환한다.
+3. 모임 생성자가 `POST /api/v1/meetings/{meeting_id}/decisions`에 `{run_id, candidate_id}`를 보내 선택을 확정한다. 같은 선택의 재전송은 동일한 결정 ID를 반환한다.
+4. 활성 참여자는 `GET /api/v1/trips/{trip_id}/timeline`에서 확정 당시 출처와 시각이 포함된 결정 기록을 최신순으로 조회한다. 여러 페이지는 `next_cursor`를 `cursor`로 전달한다.
+
+후보는 원문 링크가 있는 웹 검색 페이지다. 위치·영업·가격·제약 충족 여부는 선택 전에 원문에서 확인한다. Maps 미리보기는 첫 실행 응답에만 포함한다. 사용 화면이 생기면 미리보기 바로 뒤에 원본 링크와 Google Maps 출처를 표시한다. 검색에는 기준 좌표를 소수점 두 자리로 줄여 보내고, Maps에는 기준 좌표를 전달한다. 목적과 입력 제약은 각 도구의 질의에 사용한다. [Google Maps 이용 조건](https://cloud.google.com/maps-platform/terms/maps-service-terms)
+
+게임은 내부 라운드·후보·완료 결과 스냅샷까지 정의했다. 게임 제출·집계와 게임 결과 타임라인 기록은 후속 단계다. 현재 서버 통합 검증 절차는 [백엔드 검증 가이드](docs/guides/backend-validation.md)를 따른다.

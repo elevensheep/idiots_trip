@@ -6,7 +6,7 @@
 
 **React Native·Expo 앱 + FastAPI·Python 백엔드 + Supabase PostgreSQL·SQLAlchemy + WebSocket + LangGraph Python 에이전트**를 MVP 구성으로 정리한다. FastAPI·Supabase DB·LangGraph 직접 제어는 사용자 요청에 따른 확정 선택이며, SQLAlchemy·asyncpg·Alembic은 업무 DB 기반에 적용했으며 앱 프레임워크 등 나머지는 MVP 권장안이다. 권장 구성에서 앱은 TypeScript, 백엔드와 에이전트는 Python으로 작성하고 OpenAPI·JSON Schema로 계약을 연결한다.
 
-각자 기기 참여, 앱과 FastAPI 백엔드 통신, GPS 필수, LangGraph로 상태·노드·분기를 직접 제어하며 Google Maps MCP·인터넷 검색 tool을 사용하는 방식은 확정 요구사항이다. 백엔드는 `api`에서 버전·도메인 router 등록을 관리하고 엔드포인트는 각 도메인의 `routers.py`에 둔다. LLM 클라이언트는 FastAPI 앱 수명에 맞춘 풀로 관리하고 외부 I/O는 비동기로 처리한다. FastAPI·Uvicorn·Pydantic Settings·표준 JSON logging·공급자 중립 비동기 LLM 풀·SQLAlchemy asyncio·asyncpg·Alembic 환경을 구현했고, pytest·HTTPX 2·Ruff로 검증한다. 게스트 인증·모임 참여·최소 여행 생성도 구현했다. 나머지 업무 기능과 외부 연동은 미구현이다. [실행·검증 안내](../../README.md)를 따른다.
+각자 기기 참여, 앱과 FastAPI 백엔드 통신, GPS 필수, LangGraph로 상태·노드·분기를 직접 제어하며 Google Maps MCP·인터넷 검색 tool을 사용하는 방식은 확정 요구사항이다. 백엔드는 `api`에서 버전·도메인 router 등록을 관리하고 엔드포인트는 각 도메인의 `routers.py`에 둔다. LLM 클라이언트는 FastAPI 앱 수명에 맞춘 풀로 관리하고 외부 I/O는 비동기로 처리한다. FastAPI·Uvicorn·Pydantic Settings·표준 JSON logging·공급자 중립 비동기 LLM 풀·SQLAlchemy asyncio·asyncpg·Alembic 환경을 구현했고, pytest·HTTPX 2·Ruff로 검증한다. 게스트 인증·모임 참여·최소 여행 생성, LangGraph 추천·최종 결정·타임라인도 구현했다. Google Maps MCP·Tavily 어댑터는 모의 HTTP로 검증했다. 게임은 내부 스냅샷 계약까지 구현했다. [실행·검증 안내](../../README.md)를 따른다.
 
 ## 구성표
 
@@ -26,7 +26,7 @@
 | 에이전트 실행 | [LangGraph Python](https://docs.langchain.com/oss/python/langgraph/graph-api) | 확정 선택. `StateGraph`의 상태·노드·엣지·조건 분기를 직접 정의하고 모델 호출·도구 실행·재시도를 단계별 제어 |
 | LLM 클라이언트 관리 | 비동기 SDK 어댑터 + 앱 단위 풀 | 확정 방향. lifespan 생성·종료와 의존성 주입으로 재사용하며 동시 호출·대기·시간 초과를 제한. 풀은 구현, 제공자·SDK·모델은 미정·미연결 |
 | 실행 상태 저장 | [langgraph-checkpoint-postgres](https://docs.langchain.com/oss/python/langgraph/add-memory) + psycopg | Supabase PostgreSQL의 별도 체크포인트 스키마. 초기 실행별 비동기 연결, 필요 시 별도 풀 선택. 업무 세션과 구분 |
-| MCP 클라이언트 | [FastMCP Client](https://gofastmcp.com/docs/clients/client) | 지도 조회 노드에서 MCP 도구를 직접 호출하는 권장안. 도구 입력·결과·연결 수명을 코드로 관리 |
+| MCP 클라이언트 | [FastMCP Client](https://gofastmcp.com/docs/clients/client) | 범용 MCP 연결이 필요할 때 검토할 권장안. 현재 Google Maps 어댑터는 공식 Streamable HTTP 엔드포인트에 직접 호출 |
 | Google Maps MCP | [Maps Experience agent tools](https://developers.google.com/maps/ai/maps-experience-agent-tools) | Google 공식 MCP 서비스를 우선 검증해 장소·위치·경로 정보를 확보 |
 | 인터넷 검색 tool | [Tavily Search API](https://docs.tavily.com/documentation/api-reference/endpoint/search) | 웹 검색 결과의 URL·내용을 받아 공식 안내와 이용 조건 보완. 서버의 에이전트 도구로 감싸서 사용 |
 | API 계약 | FastAPI OpenAPI + Pydantic·JSON Schema | REST 명세에서 앱용 TypeScript 타입을 생성하고 WebSocket 이벤트도 별도 스키마로 관리. [FastAPI 기능](https://fastapi.tiangolo.com/features/) |

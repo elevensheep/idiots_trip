@@ -14,6 +14,7 @@ from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
+from trip_app.agents.graph import MapsGrounding, RecommendationGraph, SourceCandidate
 from trip_app.core.config import Settings
 from trip_app.core.database import Database
 from trip_app.main import create_app
@@ -60,8 +61,8 @@ async def prepared_database(request, monkeypatch):
 
 
 @asynccontextmanager
-async def clients_for_app(settings):
-    app = create_app(settings)
+async def clients_for_app(settings, graph=None):
+    app = create_app(settings, recommendation_graph=graph)
     async with app.router.lifespan_context(app):
         async with (
             httpx.AsyncClient(
@@ -213,3 +214,167 @@ async def test_revoked_session_remains_revoked_after_restart(prepared_database):
         assert response.status_code == 401
         assert response.json()["error"]["code"] == "invalid_session"
         assert (await second.get("/api/v1/users/me", headers=retained)).json()["id"] == retained_id
+
+
+async def test_recommendation_decision_and_timeline_survive_restart(prepared_database):
+    settings, _db, _schema = prepared_database
+    searched = []
+
+    async def search(context):
+        searched.append(context)
+        return [
+            SourceCandidate(title="첫 번째 검색 결과", source_url="https://one.example/info"),
+            SourceCandidate(title="두 번째 검색 결과", source_url="https://two.example/info"),
+        ]
+
+    async def maps(_context):
+        return MapsGrounding(
+            summary="일시 표시 지도 응답", source_urls=["https://maps.google.com/?cid=123"]
+        )
+
+    async with clients_for_app(settings, RecommendationGraph(maps=maps, search=search)) as (
+        _app,
+        first,
+        second,
+    ):
+        owner, _owner_id = await guest(first, "생성자")
+        member, _member_id = await guest(second, "참여자")
+        outsider, _other_id = await guest(second, "외부 사용자")
+        created = await first.post(
+            "/api/v1/meetings",
+            headers=owner | {"Idempotency-Key": str(uuid4())},
+            json={"purpose": "cafe", "location": location()},
+        )
+        assert created.status_code == 201
+        meeting = created.json()
+        prefix = f"/api/v1/meetings/{meeting['id']}"
+        invite = await first.post(f"{prefix}/invites", headers=owner)
+        joined = await second.post(
+            "/api/v1/meetings/join",
+            headers=member,
+            json={
+                "invite_token": invite.json()["invite_token"],
+                "location": {**location(), "latitude": 35.0},
+            },
+        )
+        assert joined.status_code == 200
+        headers = member | {"Idempotency-Key": str(uuid4())}
+        response = await second.post(f"{prefix}/recommendations", headers=headers)
+        assert response.status_code == 201
+        assert response.headers["Cache-Control"] == "no-store"
+        run = response.json()
+        assert run["status"] == "succeeded"
+        assert run["maps_preview"]["summary"] == "일시 표시 지도 응답"
+        assert len(searched) == 1
+        assert searched[0].purpose == "cafe" and searched[0].latitude == 37.5
+        replay = await second.post(f"{prefix}/recommendations", headers=headers)
+        assert replay.json()["id"] == run["id"] and replay.json()["maps_preview"] is None
+        assert len(searched) == 1
+
+        decision_payload = {"run_id": run["id"], "candidate_id": run["candidates"][0]["id"]}
+        forbidden = await second.post(f"{prefix}/decisions", headers=member, json=decision_payload)
+        assert forbidden.status_code == 403
+        writes = await asyncio.gather(
+            first.post(f"{prefix}/decisions", headers=owner, json=decision_payload),
+            second.post(f"{prefix}/decisions", headers=owner, json=decision_payload),
+        )
+        assert [res.status_code for res in writes] == [201, 201]
+        decision = writes[0].json()
+        assert writes[1].json() == decision
+        conflict = await first.post(
+            f"{prefix}/decisions",
+            headers=owner,
+            json=decision_payload | {"candidate_id": run["candidates"][1]["id"]},
+        )
+        assert conflict.status_code == 409
+        # 두 번째 추천과 결정은 과거 기록을 덮어쓰지 않는다.
+        second_run = (
+            await first.post(
+                f"{prefix}/recommendations", headers=owner | {"Idempotency-Key": str(uuid4())}
+            )
+        ).json()
+        newer = await first.post(
+            f"{prefix}/decisions",
+            headers=owner,
+            json={"run_id": second_run["id"], "candidate_id": second_run["candidates"][1]["id"]},
+        )
+        assert newer.status_code == 201
+        newer_decision = newer.json()
+
+    async with clients_for_app(settings) as (_app, first, second):
+        history = await second.get(f"{prefix}/recommendations/{run['id']}", headers=member)
+        assert history.json()["candidates"] == run["candidates"]
+        assert history.json()["maps_preview"] is None
+        read = await first.get(f"{prefix}/decisions/{decision['id']}", headers=owner)
+        assert read.status_code == 200 and read.json() == decision
+
+        path = f"/api/v1/trips/{meeting['trip_id']}/timeline"
+        forbidden = await second.get(path, headers=outsider)
+        assert forbidden.status_code == 403
+        page = (await second.get(path, headers=member, params={"limit": 1})).json()
+        assert len(page["items"]) == 1
+        assert page["items"][0]["decision"] == newer_decision
+        previous = (
+            await second.get(path, headers=member, params={"cursor": page["next_cursor"]})
+        ).json()
+        assert previous["next_cursor"] is None
+        assert len(previous["items"]) == 1
+        assert previous["items"][0]["type"] == "decision"
+        assert previous["items"][0]["decision"] == decision
+
+
+async def test_recommendation_discards_results_after_concurrent_context_change(prepared_database):
+    settings, db, schema = prepared_database
+    settings = settings.model_copy(update={"db_max_concurrent_connections": 1, "db_pool_size": 1})
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def search(_context):
+        started.set()
+        await release.wait()
+        return [SourceCandidate(title="오래된 결과", source_url="https://old.example/")]
+
+    async with clients_for_app(settings, RecommendationGraph(search=search)) as (
+        _app,
+        first,
+        second,
+    ):
+        owner, _owner_id = await guest(first, "생성자")
+        response = await first.post(
+            "/api/v1/meetings",
+            json={"purpose": "cafe", "location": location()},
+            headers=owner | {"Idempotency-Key": str(uuid4())},
+        )
+        assert response.status_code == 201
+        meeting = response.json()
+        prefix = f"/api/v1/meetings/{meeting['id']}"
+        task = asyncio.create_task(
+            first.post(
+                f"{prefix}/recommendations", headers=owner | {"Idempotency-Key": str(uuid4())}
+            )
+        )
+        try:
+            await asyncio.wait_for(started.wait(), timeout=3)
+            concurrent = await second.post(
+                f"{prefix}/recommendations", headers=owner | {"Idempotency-Key": str(uuid4())}
+            )
+            assert concurrent.status_code == 409
+            assert concurrent.json()["error"]["code"] == "recommendation_running"
+            patched = await second.patch(
+                f"{prefix}/context",
+                headers=owner,
+                json={"purpose": "restaurant", "expected_version": meeting["version"]},
+            )
+            assert patched.status_code == 200
+        finally:
+            release.set()
+            result = await task
+        assert result.status_code == 201
+        assert result.json()["status"] == "stale"
+        assert result.json()["candidates"] == []
+        async with db.session() as session:
+            assert (
+                await session.scalar(
+                    text(f'SELECT count(*) FROM "{schema}".recommendation_candidates')
+                )
+                == 0
+            )
