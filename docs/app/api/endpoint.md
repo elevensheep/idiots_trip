@@ -1,0 +1,129 @@
+# Endpoint 설계
+
+이 문서는 앱과 FastAPI 백엔드 사이의 핵심 REST·WebSocket 계약 초안이며, 모든 MVP 동작의 API 목록이 확정된 명세는 아니다. **아래 endpoint는 아직 구현되지 않았다.** 경로·상태 이름·필드와 세부 권한은 구현할 때 스키마로 확정하고 문서와 함께 갱신한다. 표에 없는 요구사항도 MVP 범위에서 제외된 것으로 해석하지 않는다.
+
+라우팅과 책임 분리는 [API 구조](./api.md)를 따른다. 공통 prefix는 `/api/v1`을 제안하며 아래 표에서는 생략한다. 로그인·게스트 세션·토큰·기록 복구 방식은 미정이므로 인증 발급 endpoint는 별도 설계 전까지 확정하지 않는다.
+
+## 요청과 응답의 공통 기준
+
+- 작성자는 서버가 검증한 세션에서 정한다. 경로의 `meeting_id`·`conversation_id`·`round_id`·`event_id`가 해당 참여자의 접근 범위에 속하는지 확인한다.
+- 활동 목적은 식당·카페·놀거리·관광·아무거나·직접 입력을 구분한다. 실제 enum과 요청 필드는 앱·서비스 스키마에서 함께 확정한다.
+- GPS 갱신은 좌표·측정 시각·정확도를 받고 최신성·사용 가능 여부를 검증한다. 서버는 앱의 권한 화면을 대신 확인할 수 없으므로 앱은 권한·위치 서비스·GPS 획득을 필수로 처리하고 서버는 유효 위치가 없는 위치 기반 진행을 거절한다. 임의 지역 입력으로 대체하지 않는다.
+- 과거 타임라인·사진·대화 열람은 새 위치 기반 추천과 구분한다. 기록을 열람할 때 새 GPS를 모든 요청의 필수 입력으로 강제하지 않는다.
+- 생성·제출·추천 접수 등 재전송 가능한 쓰기는 요청 식별자와 서버의 중복 처리 계약을 둔다. 같은 키를 다른 본문으로 재사용하면 충돌로 처리한다. 키의 전달 위치와 보존 시간은 구현 시 확정한다.
+- 수정·라운드 제출·결정에는 대상 상태 버전을 검증한다. 이전 후보나 종료된 라운드의 요청이 최신 상태를 덮어쓰지 않게 한다.
+- 목록은 cursor와 조회 개수 제한을 사용한다. 시각은 UTC 기반의 시간대 정보가 포함된 형식으로 전달하고 타임라인에는 여행 표시 시간대를 함께 제공한다.
+- 오류 응답에는 안정적인 `code`, 사용자에게 표시할 `message`, 추적용 `request_id`를 제안한다. 세션 토큰·원시 GPS·내부 traceback·원시 도구 응답을 오류 본문에 넣지 않는다.
+
+상태 코드는 생성 `201`, 조회·갱신 `200`, 본문 없는 삭제 `204`, 장기 실행 접수 `202`를 기본안으로 둔다. 인증 실패 `401`, 권한 부족 `403`, 대상 없음 `404`, 상태·버전 충돌 `409`, 입력 오류 `422`, 처리 한도 초과 `429`, 일시적인 의존 서비스 장애 `503` 등을 계약에 맞게 구분한다.
+
+## 사용자·모임·위치
+
+| 메서드 | 경로 | 역할 |
+| --- | --- | --- |
+| `GET` | `/users/me` | 현재 인증된 사용자·참여 주체 정보 조회 |
+| `PATCH` | `/users/me` | 표시 이름 등 허용된 본인 정보 수정 |
+| `POST` | `/meetings` | 유효 GPS를 확인해 사전 일정 없이 모임 생성, 빈 여행 타임라인 연결 |
+| `POST` | `/meetings/join` | 유효 GPS·초대 수단을 검증해 참여. 초대 링크·코드 형식은 별도 확정 |
+| `GET` | `/meetings/{meeting_id}` | 모임·참여자·현재 목적·게임·결정의 최신 상태 조회 |
+| `DELETE` | `/meetings/{meeting_id}/members/me` | 본인 모임 탈퇴. 탈퇴 이후 기록 접근은 권한 정책에 따름 |
+| `PATCH` | `/meetings/{meeting_id}/context` | 현재 찾을 목적·명시적 조건 변경 및 조건 버전 갱신 |
+| `PUT` | `/meetings/{meeting_id}/members/me/location` | 본인 기기의 GPS 갱신 및 유효성 상태 반영 |
+
+모임 생성·접속은 앱의 GPS 확인 이후 진행한다. 초기 GPS는 생성·참여 요청에서 전달하거나 서버가 검증한 위치 참조를 사용하는 계약으로 구체화하고, 모임 생성 이후 갱신은 위 위치 endpoint를 사용한다. 추천·게임 등 위치 기반 진행 시에도 참여자의 유효 GPS를 다시 확인한다. 목적 변경 권한과 모임 기준 위치 선택 방식은 초기 기획과 구분해 구현 전에 확정한다. 전체 참여자의 정밀 좌표를 조회 응답에 기본 노출하지 않는다.
+
+## 대화·에이전트 실행·추천
+
+| 메서드 | 경로 | 역할 |
+| --- | --- | --- |
+| `GET` | `/meetings/{meeting_id}/conversations` | 접근 가능한 대화 목록 조회. 초기에는 모임별 공유 대화 하나를 기본안으로 둠 |
+| `GET` | `/meetings/{meeting_id}/conversations/{conversation_id}/messages` | cursor 기준 대화·작성자·처리 상태·추천 연결 조회 |
+| `POST` | `/meetings/{meeting_id}/conversations/{conversation_id}/messages` | 사용자 메시지 저장·추천/추가 질문 실행 접수, `202` 반환 |
+| `GET` | `/meetings/{meeting_id}/runs/{run_id}` | 실행의 대기·진행·성공·실패·취소와 공개 결과 조회 |
+| `POST` | `/meetings/{meeting_id}/runs/{run_id}/cancel` | 권한 있는 요청의 취소 접수. 이미 완료된 실행과 구분 |
+| `GET` | `/meetings/{meeting_id}/recommendations/{recommendation_id}` | 당시 후보 순서·목적·근거·확인 시점 스냅샷 조회 |
+| `POST` | `/meetings/{meeting_id}/recommendations/{recommendation_id}/reactions` | 수용·거절·교체 요청 등 작성자의 실제 반응 기록 |
+
+메시지 접수 응답은 `request_id`, `message_id`, `run_id`, 상태 조회 경로를 포함하는 안이다. `202`는 요청이 저장·접수되었다는 뜻이며 추천 완료를 뜻하지 않는다. 상태를 저장한 뒤 실행하고, 서버 재시작 뒤 조회·복구할 수 있어야 한다. 일반 후속 메시지는 대화 순서대로 실행하고 목적 변경·명시적 취소는 진행 중 실행의 공개 여부에 반영한다.
+
+`conversation_id`는 논리적 대화, `run_id`는 실행 한 번의 식별자다. LangGraph `thread_id`와 체크포인트는 서버가 연결·검증하며 앱에 임의 스레드 조회·실행 권한을 주지 않는다. 원시 도구 로그·체크포인트를 위 사용자용 조회 API로 그대로 반환하지 않는다. [에이전트 히스토리 정책](../../planning/agent-history.md)
+
+대화 삭제는 관련 요약·캐시·체크포인트·진행 중 실행에 반영해야 한다. 작성자별 삭제와 모임 전체 삭제 권한이 아직 미정이므로 삭제 endpoint의 구체 경로·범위는 이 표에서 확정하지 않는다.
+
+## 게임·최종 결정
+
+| 메서드 | 경로 | 역할 |
+| --- | --- | --- |
+| `POST` | `/meetings/{meeting_id}/games` | 추천 후보 스냅샷과 규칙을 연결해 게임 생성 |
+| `GET` | `/meetings/{meeting_id}/games/{game_id}` | 게임·현재 라운드·참여·마감 상태 조회 |
+| `POST` | `/meetings/{meeting_id}/games/{game_id}/rounds` | 재게임·동점 추가 라운드 생성, 이전 결과 보존 |
+| `POST` | `/meetings/{meeting_id}/games/{game_id}/rounds/{round_id}/submissions` | 인증된 본인의 실제 게임 입력 제출 |
+| `GET` | `/meetings/{meeting_id}/games/{game_id}/rounds/{round_id}/result` | 서버 집계 결과와 연결된 타임라인 기록 조회 |
+| `POST` | `/meetings/{meeting_id}/decisions` | 게임 결과와 구분된 일행의 최종 선택 저장 |
+| `GET` | `/meetings/{meeting_id}/decisions/{decision_id}` | 결정과 관련 추천·게임·기록 연결 조회 |
+
+서비스가 라운드 마감·실제 제출을 확인하고 결과와 타임라인을 중복 없이 저장한다. 앱이 임의 승자·점수·참여자 수를 제출해 결과를 확정하는 endpoint는 두지 않는다. 제출 공개 시점·수정 허용 여부·게임 진행 권한은 [게임 도메인](../games/games.md), 결정 변경 계약은 [결정 도메인](../decisions/decisions.md)에서 구체화한다.
+
+## 여행 타임라인·사진
+
+| 메서드 | 경로 | 역할 |
+| --- | --- | --- |
+| `GET` | `/trips` | 접근 가능한 현재·과거 여행 목록 조회 |
+| `GET` | `/trips/{trip_id}/timeline` | 날짜·종류·사진 여부 필터와 cursor로 기록 조회 |
+| `POST` | `/trips/{trip_id}/events` | 실제 활동·자유 기록 생성 |
+| `GET` | `/trips/{trip_id}/events/{event_id}` | 기록 상세·게임·결정·사진 연결 조회 |
+| `PATCH` | `/trips/{trip_id}/events/{event_id}` | 권한 있는 활동·자유 기록의 시각·메모 수정 |
+| `DELETE` | `/trips/{trip_id}/events/{event_id}` | 권한 있는 사용자 작성 기록 삭제 접수 |
+| `POST` | `/trips/{trip_id}/events/{event_id}/photos/uploads` | 사진 업로드 준비, 제한된 임시 업로드 정보 발급 |
+| `POST` | `/trips/{trip_id}/events/{event_id}/photos/uploads/{upload_id}/complete` | 업로드 완료 확인·서버 검증 접수 |
+| `GET` | `/trips/{trip_id}/events/{event_id}/photos/{photo_id}` | 사진 상태·설명·순서와 권한 확인된 임시 열람 정보 조회 |
+| `PATCH` | `/trips/{trip_id}/events/{event_id}/photos/{photo_id}` | 허용된 사진 설명·순서 수정 |
+| `DELETE` | `/trips/{trip_id}/events/{event_id}/photos/{photo_id}` | 사진 접근 차단·파일 및 연결 삭제 접수 |
+
+게임 결과·결정 카드는 해당 도메인의 실제 상태 전이로 생성한다. `POST /events`와 `PATCH /events/{event_id}`에서 시스템 결과·원본 시각을 조작할 수 없다. 사진 업로드 준비·전송·검증·공개 완료는 별도 상태로 유지하고, 완료 요청만으로 파일을 신뢰하지 않는다. 바이너리 전송 대상은 준비 응답이 정한 비공개 객체 저장소의 임시 주소를 사용하며 실제 제공자·파일 제한은 미정이다.
+
+삭제 응답의 상태 코드는 삭제 접수와 실제 파일 정리 완료를 구분해 정한다. 삭제 중인 사진은 새 열람 요청에 제공하지 않으며, 사진 추가로 기록의 `occurred_at`을 바꾸지 않는다. [타임라인·사진 정책](../../product/timeline.md)
+
+## WebSocket 알림
+
+연결 경로는 `/api/v1/meetings/{meeting_id}/ws`를 제안한다. REST와 같은 참여자·모임 권한을 검사하고, 세션 만료·탈퇴 시 연결 권한도 갱신한다. 인증 정보의 전달 방식은 세션 설계와 함께 정하며 영구 토큰을 URL query에 넣는 방식으로 고정하지 않는다. FastAPI의 [WebSocket 안내](https://fastapi.tiangolo.com/advanced/websockets/)를 참고한다.
+
+| 이벤트 예시 | 내용 |
+| --- | --- |
+| `meeting.updated` | 참여·목적·조건 상태 변경 |
+| `game.updated` | 라운드 진행·제출 접수·결과 확정 |
+| `decision.created` | 최종 결정 저장 |
+| `agent.run.updated` | 실행 상태·공개 결과 준비 |
+| `conversation.message.created` | 최종 저장된 대화 메시지 |
+| `timeline.event.updated` | 여행 기록 생성·수정·삭제 |
+| `photo.updated` | 업로드 검증·공개·삭제 상태 변경 |
+
+이벤트 공통 envelope에는 `event_id`, `type`, `schema_version`, `meeting_id`, `resource_id`, `resource_version`, `occurred_at`을 제안한다. 저장이 완료된 상태를 알리며, 앱이 이벤트를 중복 수신해도 같은 변경을 두 번 적용하지 않게 한다. 스트리밍 임시 출력은 최종 저장 메시지와 구분하는 별도 계약이 필요하다.
+
+게임 제출·대화 입력·기록 수정은 REST로 처리하고 WebSocket은 상태 변경을 알리는 용도로 시작한다. 이벤트의 지속 보관·누락 재생은 아직 보장하지 않는다. 재연결·누락·순서 역전이 의심되면 REST로 모임 상태·실행 상태·메시지 cursor·타임라인을 다시 조회한다. 여러 worker·서버로 확장할 때는 공통 이벤트 전달 수단을 먼저 마련한다.
+
+## 도메인별 처리 책임
+
+| API 범위 | 담당 도메인 |
+| --- | --- |
+| 본인 정보·인증 기반 | [users](../users/users.md) |
+| 모임·참여·목적·GPS | [meetings](../meetings/meetings.md) |
+| 여행 목록·보관 범위 | [trips](../trips/trips.md) |
+| 게임·라운드·제출·결과 | [games](../games/games.md) |
+| 최종 선택·변경 이력 | [decisions](../decisions/decisions.md) |
+| 기록 생성·수정·삭제·시간순 조회 | [timeline](../timeline/timeline.md) |
+| 사진 업로드·검증·열람·삭제 | [photos](../photos/photos.md) |
+| 대화·추천 실행·취소·공개 응답 | [agents](../agents/agents.md), 저장·조회는 [histories](../histories/histories.md)와 협력 |
+
+API 버전은 `api`에서 도메인 `routers.py`를 등록해 구성한다. 게임·결정의 원본을 해당 도메인이 확정한 뒤 타임라인에 연결하며, 범용 기록 쓰기 API로 시스템 원본을 수정하지 않는다.
+
+## 후속 확정 사항
+
+- 인증·게스트·여행 후 복구 수단, 초대 계약과 권한별 오류 노출 방식
+- 목적·GPS 유효성·상태 버전·페이지 cursor·오류 코드의 실제 Pydantic 스키마
+- 에이전트 실행 스케줄링·복구·취소·처리 한도와 제출 마감 정책
+- 대화·모임 전체 기록 삭제 권한, 삭제 작업 조회·실패 복구 계약
+- 여행 상세·이름·표시 시간대 수정·종료, 명시적 게임 불참·라운드 무효화, 결정 변경, 시스템 결과 카드의 작성자별 추가 메모 등 각 도메인 요구사항의 미나열 API 계약
+- 각 도메인의 실제 Pydantic·ORM 모델과 마이그레이션, 공통 트랜잭션·도메인 사이 호출 인터페이스
+
+모든 endpoint를 구현한 것으로 표시하지 않고, 실제 구현이 추가될 때 OpenAPI·테스트·이 문서의 상태를 함께 갱신한다.
