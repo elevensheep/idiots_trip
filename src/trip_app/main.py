@@ -125,7 +125,10 @@ def create_app(
 
     @application.exception_handler(DomainError)
     async def domain_error(request: Request, exc: DomainError) -> JSONResponse:
-        return error_response(exc.status_code, exc.code, exc.message)
+        response = error_response(exc.status_code, exc.code, exc.message)
+        if exc.status_code == 401:
+            response.headers["WWW-Authenticate"] = "Bearer"
+        return response
 
     @application.exception_handler(AppNotReadyError)
     async def app_not_ready(request: Request, exc: AppNotReadyError) -> JSONResponse:

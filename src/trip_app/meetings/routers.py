@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from trip_app.api.errors import error_responses
 from trip_app.core.config import Settings
 from trip_app.dependencies.auth import Principal, get_current_user
 from trip_app.dependencies.config import get_settings
@@ -20,7 +21,11 @@ from trip_app.meetings.schemas import (
 )
 from trip_app.meetings.service import MeetingService
 
-router = APIRouter(prefix="/meetings", tags=["meetings"])
+router = APIRouter(
+    prefix="/meetings",
+    tags=["meetings"],
+    responses=error_responses(401, 403, 404, 409, 422, 500, 503, 504),
+)
 Actor = Annotated[Principal, Depends(get_current_user)]
 
 

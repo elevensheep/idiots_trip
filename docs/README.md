@@ -9,7 +9,7 @@
 
 ## 현재 구현 상태
 
-`src/trip_app`에 FastAPI 앱 생성·비동기 lifespan·환경 설정·JSON 로그·버전별 라우터·자원/서비스 주입·비동기 LLM 풀·SQLAlchemy 비동기 DB 기반·Alembic 환경과 테스트를 구현했다. 설치·실행·검증 명령은 [루트 README](../README.md)를 따른다. 공개 API는 `/api/v1/health/live`와 `/api/v1/health/ready`이며, 게스트 세션·모임 생성/초대/참여/조회/GPS/목적 변경/탈퇴도 구현했다. 나머지 업무 도메인의 router는 확장 지점이다. LLM은 미연결 어댑터와 테스트 더블로만 검증한다. DB 기반은 격리된 실제 PostgreSQL 16으로 검증했으며 실제 Supabase session 접속·TLS·프로젝트 한도는 미검증이다. 인증은 게스트 세션과 사용자·모임·참여·초대·최소 여행 테이블까지 구현했다. LangGraph·지도·검색·모바일 앱·게임·기록·사진 저장·계정 복구는 미구현이다. 나머지 문서의 API·저장 흐름은 구현 기준과 초안이다.
+`src/trip_app`에 FastAPI 앱 생성·비동기 lifespan·환경 설정·JSON 로그·버전별 라우터·자원/서비스 주입·비동기 LLM 풀·SQLAlchemy 비동기 DB 기반·Alembic 환경과 테스트를 구현했다. 설치·실행·검증 명령은 [루트 README](../README.md)를 따른다. 공개 API는 `/api/v1/health/live`와 `/api/v1/health/ready`이며, 게스트 세션·모임 생성/초대/참여/조회/GPS/목적 변경/탈퇴도 구현했다. 나머지 업무 도메인의 router는 확장 지점이다. LLM은 미연결 어댑터와 테스트 더블로만 검증한다. DB 기반은 격리된 실제 PostgreSQL 16으로 검증했으며 실제 Supabase session 접속·TLS·프로젝트 한도는 미검증이다. 인증은 게스트 세션과 사용자·모임·참여·초대·최소 여행 테이블까지 구현했다. LangGraph·지도·검색·모바일 앱·게임·기록·사진 저장·계정 복구는 미구현이다. 앱 연결 전 검증 절차는 [백엔드 검증 가이드](./guides/backend-validation.md)를 따른다. Android·iOS 앱과 실제 기기 GPS는 아직 구현·검증하지 않았다. 나머지 문서의 API·저장 흐름은 구현 기준과 초안이다.
 
 확정 요구사항과 초기 권장안은 각 문서의 상태·설명을 따른다. LLM 제공자·모델, 인증·여행 후 복구 방식, GPS 유효성 기준, 사진 스토리지·한도, 풀 크기·시간 제한 등은 구현·검증 과정에서 정하고 관련 문서를 함께 갱신한다.
 
@@ -43,6 +43,7 @@
 | [Supabase DB](./app/core/database.md) · [DB 설정](./app/core/config.md#supabase-db-설정) | 무료 플랜 session 연결, 앱 풀 선택, 환경별 연결·스키마·TLS·한도·시간 제한 |
 | [검증과 개발 순서](./planning/validation-and-roadmap.md) | 검증 가설, 측정 지표, 단계별 산출물 |
 | [Git 컨벤션](./guides/git-conventions.md) | 브랜치 이름, 커밋 메시지, PR·병합과 기본 작업 순서 |
+| [앱 연결 전 백엔드 검증](./guides/backend-validation.md) | 준비 상태·OpenAPI 계약·CI·독립 클라이언트·서버 재시작·실제 기기 검증 경계 |
 | [서버 실행·검증](../README.md) | 적용된 설정·명령·LLM 어댑터 교체·실제 외부 연동 상태 |
 | [AI 작업 가이드](./guides/ai-guide.md) | AI의 문서 읽기 순서, 구현·검증·보고 원칙 |
 

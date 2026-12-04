@@ -28,6 +28,7 @@
 | 그래프 실행과 히스토리 저장 분리 | [agents](../app/agents/agents.md), [histories](../app/histories/histories.md) |
 | LLM 객체 재사용·동시 호출·비동기 처리 | [LLM 클라이언트 풀](../app/core/client.md) |
 | Supabase 접속·DB 세션·환경별 설정 | [DB 연결](../app/core/database.md), [DB 설정](../app/core/config.md#supabase-db-설정) |
+| 앱 연결 전 API·준비 상태·CI 검증 | [백엔드 검증 가이드](./backend-validation.md) |
 | 우선순위·검증 시나리오 | [검증과 개발 순서](../planning/validation-and-roadmap.md) |
 | 브랜치·커밋·PR | [Git 컨벤션](./git-conventions.md) |
 
@@ -99,6 +100,8 @@
 - LangGraph 노드의 입출력·조건 분기·재시도 한도·추가 질문·부분 실패·실행 복구·오래된 결과 공개 방지를 검증한다.
 - 타임라인 정렬·과거 결과 보존·중복 생성 방지, 사진 선택·업로드·열람·삭제 권한과 여행 후 인증·복구를 검증한다.
 - 대화 재접속·서버 복구, 과거 후보 참조, 동시 요청 순서, 요약 갱신·삭제 반영과 모임 간 히스토리 격리를 검증한다.
+- API 변경 시 `uv run --locked python scripts/export_openapi.py`로 계약을 갱신하고 `--check`로 차이가 없는지 검증한다. 생성 파일은 수작업으로 맞추지 않는다.
+- 서로 다른 API 클라이언트·서버 재시작 테스트와 실제 Android·iOS 기기 GPS 검증을 구분한다. 앱과 기기 검증이 없으면 모바일 동작을 완료했다고 보고하지 않는다.
 - 테스트 환경이 없거나 실행할 수 없으면 그 사실과 이유를 적는다. 실행하지 않은 검사를 통과했다고 보고하지 않는다.
 - 사용자 변경을 덮어쓰는 초기화·강제 체크아웃으로 작업 환경을 정리하지 않는다.
 

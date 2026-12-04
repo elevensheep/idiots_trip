@@ -2,7 +2,8 @@
 
 from typing import Annotated
 
-from fastapi import Depends
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.requests import HTTPConnection
 
 from trip_app.core.config import Settings
@@ -20,26 +21,33 @@ def _bearer(connection: HTTPConnection) -> str:
     return token
 
 
+class GuestBearer(HTTPBearer):
+    async def __call__(self, request: Request) -> HTTPAuthorizationCredentials:
+        return HTTPAuthorizationCredentials(scheme="Bearer", credentials=_bearer(request))
+
+
+guest_bearer = GuestBearer(scheme_name="GuestSession")
+
+
 async def _authenticate(
-    connection: HTTPConnection, database: Database, settings: Settings, *, allow_revoked: bool
+    token: str, database: Database, settings: Settings, *, allow_revoked: bool
 ) -> Principal:
-    token = _bearer(connection)
     async with database.session() as session:
         return await UserService(session, settings).authenticate(token, allow_revoked=allow_revoked)
 
 
 async def get_current_user(
-    connection: HTTPConnection,
+    bearer: Annotated[HTTPAuthorizationCredentials, Depends(guest_bearer)],
     database: Annotated[Database, Depends(get_database)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Principal:
-    return await _authenticate(connection, database, settings, allow_revoked=False)
+    return await _authenticate(bearer.credentials, database, settings, allow_revoked=False)
 
 
 async def get_session_to_revoke(
-    connection: HTTPConnection,
+    bearer: Annotated[HTTPAuthorizationCredentials, Depends(guest_bearer)],
     database: Annotated[Database, Depends(get_database)],
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> Principal:
     # 폐기한 토큰은 자기 자신을 다시 폐기하는 요청에만 허용한다.
-    return await _authenticate(connection, database, settings, allow_revoked=True)
+    return await _authenticate(bearer.credentials, database, settings, allow_revoked=True)
