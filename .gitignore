@@ -51,6 +51,7 @@ coverage.xml
 .hypothesis/
 .pytest_cache/
 cover/
+/backend-test-results.xml
 
 # Translations
 *.mo
@@ -137,6 +138,7 @@ celerybeat.pid
 *.rdb
 *.aof
 *.pid
+/appendonlydir/
 
 # RabbitMQ
 mnesia/
@@ -227,3 +229,8 @@ __marimo__/
 *.py[cod]
 .env.*
 !.env.example
+/.aws/
+
+# 운영체제 메타데이터
+.DS_Store
+Thumbs.db
