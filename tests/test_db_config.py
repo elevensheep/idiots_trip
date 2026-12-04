@@ -1,7 +1,10 @@
 """실제 DB 접속 없이 설정 계약과 안전한 오류를 검증한다."""
 
+from secrets import token_urlsafe
+
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.engine import URL
 
 from trip_app.core.config import Settings
 
@@ -116,9 +119,24 @@ def test_unsupported_connection_modes(mode, prefix):
 
 
 def test_supabase_endpoint_mode_port_and_account_validation():
-    # 예시 예약 도메인의 실제 DB에는 연결하지 않는다.
-    pooled = "postgresql://runtime.example:example-only@aws-x.pooler.supabase.com:5432/postgres"
-    direct = "postgresql://runtime:example-only@db.example.supabase.co:5432/postgres"
+    # 접속하지 않는 endpoint 검증용 URL이다. 암호는 테스트 실행 때만 생성한다.
+    password = token_urlsafe(16)
+    pooled = URL.create(
+        "postgresql",
+        username="runtime.example",
+        password=password,
+        host="aws-x.pooler.supabase.com",
+        port=5432,
+        database="postgres",
+    ).render_as_string(hide_password=False)
+    direct = URL.create(
+        "postgresql",
+        username="runtime",
+        password=password,
+        host="db.example.supabase.co",
+        port=5432,
+        database="postgres",
+    ).render_as_string(hide_password=False)
     assert Settings(db_enabled=True, database_url=pooled).db_connection_mode == "session"
     assert (
         Settings(
